@@ -10,7 +10,7 @@ import org.junit.Test
 
 class LoadStyleAndAssistedTest {
     private fun set(weightKg: Double, reps: Int, failed: Boolean = false) =
-        LoggedSet(exerciseId = 1L, weightKg = weightKg, reps = reps, rpe = 8.0, failed = failed)
+        LoggedSet(exerciseId = 1L, weightKg = weightKg, reps = reps, rpe = 8.0, failed = failed, missPoint = null, isTopSet = false)
 
     @Test
     fun loadStyle_classifiesBodyweightDumbbellAssistedAndStandard() {
