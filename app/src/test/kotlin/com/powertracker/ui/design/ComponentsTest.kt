@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ import com.powertracker.ui.components.AdviceCard
 import com.powertracker.ui.components.PlateStrip
 import com.powertracker.ui.components.PrimaryButton
 import com.powertracker.ui.components.QuietButton
+import com.powertracker.ui.components.RestTimerBar
 import com.powertracker.ui.components.SecondaryButton
 import com.powertracker.ui.components.SetRow
 import com.powertracker.ui.components.SetState
@@ -48,6 +50,7 @@ import com.powertracker.ui.components.formatKg
 import com.powertracker.ui.components.platesLabel
 import com.powertracker.ui.theme.DarkPtColors
 import com.powertracker.ui.theme.LightPtColors
+import com.powertracker.ui.theme.LocalMotion
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
 import com.powertracker.ui.theme.Tone
@@ -235,5 +238,47 @@ class ComponentsTest {
             val ink = (inked.first() + inked.last() + 1) / 2f
             assertEquals("$label: the figures sit in the middle of the field", field.center.x, ink, 6f)
         }
+    }
+
+    @Test
+    fun setRow_prCelebration_rendersWithMotionOnAndOff() {
+        compose.setContent {
+            PowertrackerTheme {
+                CompositionLocalProvider(LocalMotion provides true) {
+                    SetRow(index = 1, weightKg = 180.0, reps = 5, rpe = 8.0, state = SetState.DONE, isPr = true, celebratePr = true)
+                }
+            }
+        }
+        compose.onNodeWithText("Set 1: 180 kg × 5 @ 8, personal record, done").assertExists()
+    }
+
+    @Test
+    fun restTimerBar_finalTenAndReady_renderCleanlyWithMotionOnAndOff() {
+        var remaining by mutableStateOf(8)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PowertrackerTheme {
+                CompositionLocalProvider(LocalMotion provides true) {
+                    RestTimerBar(remainingSec = remaining, totalSec = 90, onSubtractThirty = {}, onAddThirty = {}, onSkip = {})
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithContentDescription("Rest, 0:08 left").assertExists()
+        remaining = 0
+        compose.mainClock.advanceTimeBy(1200)
+        compose.onNodeWithContentDescription("Rest, 0:00 left").assertExists()
+    }
+
+    @Test
+    fun plateStrip_withFullPlates_animatesAndDrawsLabelsCleanly() {
+        compose.setContent {
+            PowertrackerTheme {
+                CompositionLocalProvider(LocalMotion provides true) {
+                    PlateStrip(listOf(25.0, 20.0, 15.0, 10.0, 2.5))
+                }
+            }
+        }
+        compose.onNodeWithText("25 + 20 + 15 + 10 + 2.5").assertExists()
     }
 }

@@ -368,6 +368,7 @@ private fun ColumnScope.CardContent(
                         state = if (set.failed) SetState.FAILED else SetState.DONE,
                         isTopSet = i == top,
                         isPr = stored.id in prSetIds,
+                        celebratePr = stored.id in prSetIds,
                         onClick = { onSelect(i + 1 to stored) },
                         drawIn = drawIn,
                         unit = set.unit,

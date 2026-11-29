@@ -1,5 +1,9 @@
 package com.powertracker.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,8 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -18,6 +22,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -25,13 +31,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.powertracker.ui.theme.LocalMotion
 import com.powertracker.ui.theme.PlateColors
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
 import com.powertracker.ui.theme.Tone
 import com.powertracker.ui.theme.color
+
+private val PLATE_SLIDE_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val PLATE_SLIDE_MS = 220
+private const val PLATE_STAGGER_MS = 28
 
 /** "25 + 20 + 2.5" for the plates on one side, heaviest first; "Empty bar" for none. */
 fun platesLabel(perSide: List<Double>): String =
@@ -57,7 +73,29 @@ private fun plateShape(kg: Double): Pair<Float, Float> = when {
 @Composable
 fun PlateStrip(perSide: List<Double>, modifier: Modifier = Modifier, caption: String = "per side · 20 kg bar") {
     val scheme = MaterialTheme.colorScheme
+    val motion = LocalMotion.current
     val edge = scheme.onSurface.copy(alpha = 0.4f)
+    val measurer = rememberTextMeasurer()
+    // Locked to physical dp so micro plate numbers stay inside the 112 × 48 dp bar at 2× font scale.
+    val labelFontSize = with(LocalDensity.current) { 6.5.dp.toSp() }
+    val lightLabelStyle = remember(labelFontSize) {
+        TextStyle(fontSize = labelFontSize, fontWeight = FontWeight.Bold, color = Color(0xE6FFFFFF))
+    }
+    val darkLabelStyle = remember(labelFontSize) {
+        TextStyle(fontSize = labelFontSize, fontWeight = FontWeight.Bold, color = Color(0xD10F0F12))
+    }
+
+    val totalMs = PLATE_SLIDE_MS + (perSide.size - 1).coerceAtLeast(0) * PLATE_STAGGER_MS
+    val slideElapsedMs = remember { Animatable(if (motion) 0f else totalMs.toFloat()) }
+    LaunchedEffect(perSide, motion) {
+        if (motion && perSide.isNotEmpty()) {
+            slideElapsedMs.snapTo(0f)
+            slideElapsedMs.animateTo(totalMs.toFloat(), tween(durationMillis = totalMs, easing = LinearEasing))
+        } else {
+            slideElapsedMs.snapTo(totalMs.toFloat())
+        }
+    }
+
     Row(
         modifier.fillMaxWidth().background(scheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = Space.m, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
@@ -72,22 +110,40 @@ fun PlateStrip(perSide: List<Double>, modifier: Modifier = Modifier, caption: St
             val shoulder = Size(5.dp.toPx(), 16.dp.toPx())
             drawRoundRect(PlateColors.Chrome, Offset(6.dp.toPx(), mid - shoulder.height / 2), shoulder, CornerRadius(1.5.dp.toPx()))
             var x = 6.dp.toPx() + shoulder.width + 2.dp.toPx()
-            for (kg in perSide) {
+            val slideDist = 8.dp.toPx()
+            for ((i, kg) in perSide.withIndex()) {
                 val (w, share) = plateShape(kg)
                 val plate = Size(w.dp.toPx(), size.height * share)
                 if (x + plate.width > size.width) break
-                val topLeft = Offset(x, mid - plate.height / 2)
+                val rawT = if (motion) ((slideElapsedMs.value - i * PLATE_STAGGER_MS) / PLATE_SLIDE_MS.toFloat()).coerceIn(0f, 1f) else 1f
+                val eased = PLATE_SLIDE_EASING.transform(rawT)
+                val offsetX = (1f - eased) * slideDist
+                val alpha = eased
+                val topLeft = Offset(x + offsetX, mid - plate.height / 2)
                 val radius = CornerRadius(2.dp.toPx())
-                drawRoundRect(PlateColors.forKg(kg), topLeft, plate, radius)
+                drawRoundRect(PlateColors.forKg(kg).copy(alpha = alpha), topLeft, plate, radius)
                 // Machined top-edge sheen for depth.
                 drawRoundRect(
-                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.22f * alpha),
                     Offset(topLeft.x + 1.dp.toPx(), topLeft.y + 1.dp.toPx()),
                     Size((plate.width - 2.dp.toPx()).coerceAtLeast(1f), 2.5.dp.toPx()),
                     CornerRadius(1.dp.toPx()),
                 )
                 // A faint edge keeps black plates visible on dark and white plates on light.
-                drawRoundRect(edge, topLeft, plate, radius, style = Stroke(1.dp.toPx()))
+                drawRoundRect(edge.copy(alpha = edge.alpha * alpha), topLeft, plate, radius, style = Stroke(1.dp.toPx()))
+                // Micro weight label on wide full-size plates (25, 20, 15 kg), matching the web bar.
+                if (kg >= 10.0 && w >= 9f && alpha > 0.05f) {
+                    val darkText = kg == 15.0 || kg == 5.0
+                    val measured = measurer.measure(formatKg(kg), style = if (darkText) darkLabelStyle else lightLabelStyle)
+                    drawText(
+                        measured,
+                        topLeft = Offset(
+                            topLeft.x + (plate.width - measured.size.width) / 2f,
+                            mid - measured.size.height / 2f,
+                        ),
+                        alpha = alpha,
+                    )
+                }
                 x += plate.width + 2.dp.toPx()
             }
         }

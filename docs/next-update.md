@@ -2235,4 +2235,17 @@ Nothing here says what a real phone does: no phone was available.
 - **Database & Backup:** unchanged (v8); zero schema migrations.
 - **Owner previewed on iPhone** via Vercel preview branch and approved ("all good, lets do it").
 
+## 1.26.1 (2026-11-28, branch `feat/android-polish-parity`): Android visual polish parity + web CI layout fixes
+- **Android Today visual parity with Web:**
+  - **PR celebration (`SetRow.kt`, `ExerciseCard.kt`):** added the one-shot molten-gold shimmer sweep across the set row and crisp **PR** badge pop when a newly logged set achieves a PR.
+  - **Rest timer glow & ready pulse (`RestTimerBar.kt`):** added the subtle breathing accent glow in the final 10 seconds ("Almost up") and the green double-pulse + glow at `0:00` ("Ready").
+  - **Barbell plate labels & slide-on (`PlateStrip.kt`):** added micro weight labels (`25`/`20`/`15`) locked to the bar's physical size (safe at 2× font scale) and the staggered slide-on animation.
+  - All three animations respect Android's reduced-motion setting (`LocalMotion`).
+- **Web layout & browser test fixes (found by CI):**
+  - **Finish summary grid at 320 px / 200 % text (`today.css`):** `.today-summary-grid` now uses `auto-fit` so Volume / Duration / New PR tiles stack cleanly instead of overflowing or overlapping on narrow screens at large text.
+  - **Landscape bottom-row ⋮ menu (`Menu.tsx`):** flips above its button if scrolling down hits the bottom of the screen and would still clip behind the rest bar.
+  - **Stale e2e expectations (`backup.spec.ts`, `plates.spec.ts`):** updated backup round-trip check to version 8 and Lat pulldown menu check to include "One side at a time".
+- **Database & Backup:** unchanged (v8); zero schema migrations.
+
+
 

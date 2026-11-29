@@ -274,7 +274,7 @@ for (const scheme of ['dark', 'light'] as const) {
       await seed(page, 'POWERLIFTING', ['Lat pulldown'], { session: true })
       await expect(weightField(page)).toBeVisible()
       await page.getByRole('button', { name: 'Options for Lat pulldown' }).click()
-      await expect(page.getByRole('menuitem')).toHaveText(['Skip today', 'Count plates on this machine'])
+      await expect(page.getByRole('menuitem')).toHaveText(['Skip today', 'Count plates on this machine', 'One side at a time'])
       await page.getByRole('menu').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
       await shoot(page, `today-plates-menu-${scheme}`)
     })
