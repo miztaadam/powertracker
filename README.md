@@ -120,14 +120,14 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
       replaces everything on that phone: restore the other phone's file and check the data matches.
 - [ ] **9. Back closes what is open.** On Exercises, open a form guide and go Back (button or edge swipe): the guide
       closes and you are still on Exercises.
-- [ ] **10. This release's own changes.** 1.26, both apps:
-      - **Today polish:** start a session and check the workout progress strip above your exercises (`done / planned sets`,
-        turns green when complete); log a new PR to see the gold shimmer sweep + **PR** badge; tap a logged set to
-        quick-edit its weight/reps/RPE and tap **Save**; let the rest timer enter its last 10 seconds ("Almost up" glow)
-        and hit `0:00` ("Ready" green pulse); check the upgraded barbell plate strip with micro weight labels.
-      - **Progress & recap insights:** check Bodybuilding Progress for the color-coded weekly muscle volume bars, check
-        the **Side balance (L / R)** card if you have logged single-sided sets, and tap **Finish** to check **Total
-        tonnage**, **PRs hit**, and **Duration** on the recap card (still kept after reopening Grit).
+- [ ] **10. This release's own changes.** 1.26.1, both apps:
+      - **Android visual parity with Web:** on Android Today, log a new PR and check the molten-gold shimmer sweep +
+        **PR** badge pop; let the rest timer enter its last 10 seconds ("Almost up" breathing glow) and reach `0:00`
+        ("Ready" green double-pulse + glow); on a barbell lift, check the micro weight labels (`25`/`20`/`15`) and
+        slide-on animation on the plate strip.
+      - **Web layout fixes:** on a narrow screen at large text, tap **Finish** and check the summary stat tiles stack
+        cleanly without overlapping; in landscape with the rest timer up, open the ⋮ menu on the last exercise row and
+        check it stays above the rest bar.
       - **Backup format unchanged (version 8):** no migration needed.
 
 The full list, feature by feature (210 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a
