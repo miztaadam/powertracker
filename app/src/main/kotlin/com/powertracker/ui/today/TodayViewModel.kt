@@ -438,6 +438,21 @@ class TodayViewModel(
                     val fresh = Coaching.targetsFor(mode, date.dayOfWeek, history, plan, coach, date, prior, skips)
                         .filter { it.targetKey() !in known }
                         .distinctBy { it.targetKey() }
+                        .map { a ->
+                            val target = a.payload as? AdvicePayload.Target ?: return@map a
+                            val ex = history.exercises[target.exerciseId] ?: return@map a
+                            if (!com.powertracker.ui.components.isAssistedName(ex.name)) return@map a
+                            val lastSets = history.lastTimes(mode, date)[target.exerciseId]?.sets.orEmpty()
+                            val lastWeight = lastSets.minOfOrNull { it.weightKg } ?: return@map a
+                            if (target.weightKg <= lastWeight) return@map a
+                            val plateStep = PlateStack.step(ex.plateCount)
+                            val weightStep = if (coach.changePlates) 1.25 else 2.5
+                            val lowered = com.powertracker.ui.components.AssistedMath.invertTarget(lastWeight, target.weightKg, target.unit, plateStep, weightStep)
+                            a.copy(
+                                reason = a.reason.replace("Time to add weight.", "Time to lower assistance."),
+                                payload = target.copy(weightKg = lowered),
+                            )
+                        }
                     if (fresh.isNotEmpty()) advice.insert(fresh)
                     _coachPasses.update { it + 1 }
                 }
@@ -679,7 +694,17 @@ class TodayViewModel(
                 // The buzz is worked out after the save, beside it: it never holds the set up, and if it fails it ticks.
                 viewModelScope.launch {
                     val best = try {
-                        ProgressMath.isNewPr(training.historyWithout(setId), stored, date, now.mode)
+                        val priorHistory = training.historyWithout(setId)
+                        val ex = priorHistory.exercises[stored.exerciseId]
+                        if (ex != null && com.powertracker.ui.components.isAssistedName(ex.name) && stored.unit == LoadUnit.KG) {
+                            val priorSets = priorHistory.sessions
+                                .filter { it.mode == now.mode && it.date <= date }
+                                .flatMap { it.sets }
+                                .filter { it.exerciseId == stored.exerciseId && it.unit == LoadUnit.KG }
+                            com.powertracker.ui.components.AssistedMath.isNewPr(priorSets, stored)
+                        } else {
+                            ProgressMath.isNewPr(priorHistory, stored, date, now.mode)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -96,13 +96,14 @@ fun SetRow(
     splitSides: SplitSides? = null,
     /** Plays a one-shot molten gold shimmer & PR badge pop when a new PR was just logged. */
     celebratePr: Boolean = false,
+    /** How the load is labelled (1.27): standard, bodyweight (BW / BW + kg), dumbbell, or assisted (assist). */
+    loadStyle: ExerciseLoadStyle = ExerciseLoadStyle.STANDARD,
 ) {
     val scheme = MaterialTheme.colorScheme
     val pt = PowertrackerTheme.colors
     val motion = LocalMotion.current
     val strong = if (state == SetState.PLANNED) scheme.onSurfaceVariant else scheme.onSurface
     val soft = pt.muted
-    val plates = unit == LoadUnit.PLATES
     val splitText = splitSides?.let { SingleSided.summaryText(it, unit) }
 
     // One-shot PR celebration: molten gold shimmer sweep (900 ms) and PR pill pop (480 ms).
@@ -121,12 +122,9 @@ fun SetRow(
     }
 
     val spoken = buildString {
-        if (plates) {
-            append("Set $index: ${PlateStack.spoken(weightKg)} × $reps")
-            if (rpe != null) append(" at RPE ${formatRpe(rpe)}")
-        } else {
-            append("Set $index: ${formatKg(weightKg)} kg × $reps")
-            if (rpe != null) append(" @ ${formatRpe(rpe)}")
+        append("Set $index: ${spokenLoadValue(weightKg, unit, loadStyle)} × $reps")
+        if (rpe != null) {
+            append(if (unit == LoadUnit.PLATES) " at RPE ${formatRpe(rpe)}" else " @ ${formatRpe(rpe)}")
         }
         if (splitText != null) append(", $splitText")
         if (isTopSet) append(", top set")
@@ -140,7 +138,7 @@ fun SetRow(
         )
     }
     val line = buildAnnotatedString {
-        withStyle(SpanStyle(color = strong)) { append(if (plates) PlateStack.text(weightKg) else formatKg(weightKg)) }
+        withStyle(SpanStyle(color = strong)) { append(formatLoadValue(weightKg, unit, loadStyle)) }
         withStyle(SpanStyle(color = soft)) { append("  ×  ") }
         withStyle(SpanStyle(color = strong)) { append(reps.toString()) }
         if (rpe != null) {

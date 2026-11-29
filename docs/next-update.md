@@ -2247,5 +2247,16 @@ Nothing here says what a real phone does: no phone was available.
   - **Stale e2e expectations (`backup.spec.ts`, `plates.spec.ts`):** updated backup round-trip check to version 8 and Lat pulldown menu check to include "One side at a time".
 - **Database & Backup:** unchanged (v8); zero schema migrations.
 
+## 1.27 (2026-11-29, branch `feat/gym-qol-and-assisted`): Swap for today, BW/DB/Assisted labels, Today Exercise history, and Assisted-machine tracking (both apps)
+- **Swap for today (`TodayScreen`, `ExerciseCard`, `SkipToday`, both apps):** planned exercises with no sets logged offer **Swap for today** in the ⋮ menu; picking a replacement skips the original for today (`BUSY`) without touching the weekly plan, adds the substitute to today's session, and opens it.
+- **Exercise history from Today (`AppShell` / `App`, `TodayScreen`, `SkipToday`, both apps):** every exercise's ⋮ menu on Today offers **Exercise history**, opening its full history screen and returning straight to Today on Back.
+- **Bodyweight, Dumbbell & Assisted labels (`LoadStyle` / `loadStyle.ts`, `SetRow`, `ExerciseCard`, both apps):**
+  - Bodyweight-first exercises (e.g. Chest dip, Pull-up) display `BW` for `0` kg and `BW + X` for added weight, with the hint `"0 = bodyweight, or enter added kg"`.
+  - Dumbbell-first exercises show `"Weight per dumbbell (each hand)"`.
+  - Assisted exercises (e.g. Assisted dip, Assisted pull-up) display `X assist` (or `plate X assist`) and `"Assistance weight · less is stronger"`.
+- **Assisted-machine progression & PR tracking (`AssistedMath` / `assisted.ts`, `TodayViewModel` / `useToday.ts`, `ProgressViewModel` / `useProgress.ts`, both apps):** lower assistance weight (or equal weight with more reps) counts as a new PR and "going up" on Bodybuilding Progress, and earned coach progression bumps lower the assistance target instead of raising it.
+- **Database & Backup:** unchanged (v8); zero schema migrations.
+
+
 
 

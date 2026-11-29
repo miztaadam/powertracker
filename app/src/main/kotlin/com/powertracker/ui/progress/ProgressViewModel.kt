@@ -138,7 +138,26 @@ class ProgressViewModel(
             today: LocalDate,
             checkIns: List<CheckIn> = emptyList(),
         ): ProgressState {
-            val trends = BodybuildingProgress.rows(history, plan, today)
+            val trends = BodybuildingProgress.rows(history, plan, today).map { trend ->
+                if (com.powertracker.ui.components.isAssistedName(trend.name)) {
+                    val recent = history.sessions
+                        .filter { it.mode == TrainingMode.BODYBUILDING && it.date <= today }
+                        .sortedBy { it.date }
+                        .mapNotNull { s ->
+                            val best = com.powertracker.ui.components.AssistedMath.bestSet(s.sets.filter { it.exerciseId == trend.exerciseId })
+                            best?.let { s.date to it }
+                        }
+                        .takeLast(4)
+                    val goingUp = if (recent.size >= 2) {
+                        com.powertracker.ui.components.AssistedMath.isBetter(recent.last().second, recent[recent.lastIndex - 1].second)
+                    } else {
+                        null
+                    }
+                    trend.copy(bestSets = recent, goingUp = goingUp)
+                } else {
+                    trend
+                }
+            }
             return ProgressState(
                 loading = false,
                 hasData = trends.isNotEmpty(),

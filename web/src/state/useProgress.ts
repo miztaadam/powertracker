@@ -10,6 +10,8 @@ import { historyOn } from './sides'
 import { LIFTS, type Lift } from '../router'
 import { addDays, weekStart } from './isoDate'
 import type { RatioUi } from './useCoach'
+import { assistedBestSet, isAssistedBetter } from './assisted'
+import { isAssistedName } from '../ui/components/loadStyle'
 
 /** How far back the charts look. */
 export type ChartRange = '8w' | '6m' | '1y' | 'all'
@@ -250,14 +252,27 @@ export function buildBodybuildingProgress(history: JsHistory, plan: (PlanItemRow
         exercisesTracked: row.exercisesTracked,
       }),
     ),
-    rows: grit.bodybuildingProgress(history, jsPlan, today).map(
-      (trend): BodybuildingRow => ({
+    rows: grit.bodybuildingProgress(history, jsPlan, today).map((trend): BodybuildingRow => {
+      if (isAssistedName(trend.name)) {
+        const recent = history.sessions
+          .filter((s) => s.mode === 'BODYBUILDING' && s.date <= today)
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .map((s) => {
+            const best = assistedBestSet(s.sets.filter((st) => st.exerciseId === trend.exerciseId))
+            return best ? { date: s.date, weightKg: best.weightKg, reps: best.reps, ...(best.unit === 'PLATES' ? { unit: 'PLATES' as const } : {}) } : null
+          })
+          .filter((x): x is NonNullable<typeof x> => x != null)
+          .slice(-4)
+        const goingUp = recent.length >= 2 ? isAssistedBetter(recent[recent.length - 1]!, recent[recent.length - 2]!) : null
+        return { exerciseId: trend.exerciseId, name: trend.name, bestSets: recent, goingUp }
+      }
+      return {
         exerciseId: trend.exerciseId,
         name: trend.name,
         bestSets: trend.bestSets.map((b) => ({ date: b.date, weightKg: b.set.weightKg, reps: b.set.reps, ...(b.set.unit === 'PLATES' ? { unit: 'PLATES' as const } : {}) })),
         goingUp: trend.goingUp ?? null,
-      }),
-    ),
+      }
+    }),
     sideBalances: mapSideBalances(history),
   }
 }

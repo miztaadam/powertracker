@@ -1,7 +1,7 @@
 import type { LoadUnit } from '../../db/schema'
-import { grit } from '../../domain'
-import { cx, formatKg, formatRpe } from './format'
+import { cx, formatRpe } from './format'
 import { CheckIcon, CloseIcon, EmojiEventsIcon } from './icons'
+import { formatLoadValue, spokenLoadValue, type ExerciseLoadStyle } from './loadStyle'
 import { Pill } from './Pill'
 import './SetRow.css'
 
@@ -20,6 +20,8 @@ export type SetRowProps = {
   className?: string
   /** What `weightKg` is (1.17): kg when left out, or a plate number on a plate-counted machine, "plate 7½". */
   unit?: LoadUnit
+  /** How the load is labelled (1.27): standard, bodyweight (BW / BW + kg), dumbbell, or assisted (assist). */
+  loadStyle?: ExerciseLoadStyle
   /** Compact Right/Left breakdown for a single-sided set, e.g. "R 12 · L 10". */
   splitText?: string
   /** Plays a one-shot molten gold shimmer & PR badge pop when a new PR was just logged. */
@@ -27,8 +29,8 @@ export type SetRowProps = {
 }
 
 /** "Set 1: 150 kg × 5 at RPE 8, top set, personal record, done"; "Set 1: plate 7 and a half × 12 at RPE 8, done". */
-export function setRowLabel({ index, weightKg, reps, rpe, state, isTopSet = false, isPr = false, unit, splitText }: SetRowProps): string {
-  let s = `Set ${index}: ${unit === 'PLATES' ? grit.plateSpoken(weightKg) : `${formatKg(weightKg)} kg`} × ${reps}`
+export function setRowLabel({ index, weightKg, reps, rpe, state, isTopSet = false, isPr = false, unit, loadStyle = 'standard', splitText }: SetRowProps): string {
+  let s = `Set ${index}: ${spokenLoadValue(weightKg, unit, loadStyle)} × ${reps}`
   if (rpe != null) s += ` at RPE ${formatRpe(rpe)}`
   if (splitText) s += `, ${splitText}`
   if (isTopSet) s += ', top set'
@@ -42,7 +44,7 @@ export function setRowLabel({ index, weightKg, reps, rpe, state, isTopSet = fals
  * Reads to a screen reader as one sentence.
  */
 export function SetRow(props: SetRowProps) {
-  const { index, weightKg, reps, rpe, state, isTopSet = false, isPr = false, onClick, className, unit, splitText, celebratePr = false } = props
+  const { index, weightKg, reps, rpe, state, isTopSet = false, isPr = false, onClick, className, unit, loadStyle = 'standard', splitText, celebratePr = false } = props
   const content = (
     <>
       <span className="sr-only">{setRowLabel(props)}</span>
@@ -51,7 +53,7 @@ export function SetRow(props: SetRowProps) {
         {/* The load (weight × reps) and the effort (@ RPE) each in a box of their own, so a narrow screen can put them on two lines. */}
         <span className="gr-set-line headline-small">
           <span className="gr-set-load">
-            <span>{unit === 'PLATES' ? grit.plateText(weightKg) : formatKg(weightKg)}</span>
+            <span>{formatLoadValue(weightKg, unit, loadStyle)}</span>
             <span className="gr-set-reps">
               <span className="gr-set-soft gr-set-times">×</span>
               <span>{reps}</span>

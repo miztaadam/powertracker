@@ -120,14 +120,16 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
       replaces everything on that phone: restore the other phone's file and check the data matches.
 - [ ] **9. Back closes what is open.** On Exercises, open a form guide and go Back (button or edge swipe): the guide
       closes and you are still on Exercises.
-- [ ] **10. This release's own changes.** 1.26.1, both apps:
-      - **Android visual parity with Web:** on Android Today, log a new PR and check the molten-gold shimmer sweep +
-        **PR** badge pop; let the rest timer enter its last 10 seconds ("Almost up" breathing glow) and reach `0:00`
-        ("Ready" green double-pulse + glow); on a barbell lift, check the micro weight labels (`25`/`20`/`15`) and
-        slide-on animation on the plate strip.
-      - **Web layout fixes:** on a narrow screen at large text, tap **Finish** and check the summary stat tiles stack
-        cleanly without overlapping; in landscape with the rest timer up, open the ⋮ menu on the last exercise row and
-        check it stays above the rest bar.
+- [ ] **10. This release's own changes.** 1.27, both apps:
+      - **Swap for today:** on Today with a session open, open a planned exercise's ⋮ menu and tap **Swap for today**:
+        pick an alternative and confirm the original is skipped for today (your weekly Plan is untouched) and the
+        replacement opens right away.
+      - **Exercise history from Today:** open any exercise's ⋮ menu on Today and tap **Exercise history** to check its
+        recent sessions, then press Back to return to Today.
+      - **Bodyweight / Dumbbell / Assisted labels:** check that Chest dip / Pull-up shows `BW` (or `BW + 10`) and
+        `"0 = bodyweight, or enter added kg"`, dumbbells show `"Weight per dumbbell (each hand)"`, and Assisted dip /
+        Assisted pull-up shows `"30 assist"` and `"Assistance weight · less is stronger"` (and treats lower assistance
+        as a PR / going up on Progress / lowers assistance when you hit the top of the rep range).
       - **Backup format unchanged (version 8):** no migration needed.
 
 The full list, feature by feature (210 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a

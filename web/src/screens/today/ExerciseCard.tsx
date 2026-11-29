@@ -11,6 +11,7 @@ import { cx, formatKg, formatLoad, formatRpe } from '../../ui/components/format'
 import { ArrowForwardIcon, BoltIcon, CheckIcon, CloseIcon } from '../../ui/components/icons'
 import { Eyebrow } from '../../ui/components/NumberDisplay'
 import { NumberField } from '../../ui/components/NumberField'
+import { loadHint, loadStyleOf } from '../../ui/components/loadStyle'
 import { Pill } from '../../ui/components/Pill'
 import { PlateStrip, PlateStripNote } from '../../ui/components/PlateStrip'
 import { SegmentedChoice } from '../../ui/components/SegmentedChoice'
@@ -104,6 +105,10 @@ export type ExerciseCardProps = {
   today?: string
   /** Opens the reason sheet (1.13); left out, Skip today is not in the row menu (an added exercise, or one with sets). */
   onSkipToday?: () => void
+  /** Opens the exercise picker to swap a planned exercise for today only (1.27). */
+  onSwapToday?: () => void
+  /** Opens this exercise's history screen straight from Today (1.27). */
+  onOpenHistory?: () => void
   /** Opens the plate sheet (1.17); left out, Count plates is not in the row menu. With neither, there is no menu. */
   onCountPlates?: () => void
   /** Toggles single-sided ("one side at a time") tracking in the row menu. */
@@ -116,8 +121,10 @@ export type ExerciseCardProps = {
 export const supersetTag = (half: SupersetHalf): string => (half === 'FIRST' ? 'Superset A' : 'Superset B')
 
 /** The exercise being logged: coach chip, sets so far, steppers, plates and the one big button. */
-export function ExerciseCard({ item, position, count, weightStepKg, changePlates, next, actions, side = 'POWERLIFTING', today = todayIso(), onSkipToday, onCountPlates, onToggleSingleSided, prSetIds }: ExerciseCardProps) {
+export function ExerciseCard({ item, position, count, weightStepKg, changePlates, next, actions, side = 'POWERLIFTING', today = todayIso(), onSkipToday, onSwapToday, onOpenHistory, onCountPlates, onToggleSingleSided, prSetIds }: ExerciseCardProps) {
   const id = item.exercise.id
+  const style = loadStyleOf(item.exercise.name, item.exercise.isBuiltIn)
+  const hint = loadHint(style, setUnit(item))
   const [extraSet, setExtraSet] = useState(false)
   const [selected, setSelected] = useState<{ number: number; set: StoredSet } | null>(null)
   const [editWeight, setEditWeight] = useState('')
@@ -170,7 +177,7 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
         {/* Together, at the right: when the head wraps they go to the next line as one, never the ⋮ alone at the left (1.17.1). */}
         <span className="today-card-actions">
           <InfoButton name={item.exercise.name} />
-          <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
+          <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onSwapToday={onSwapToday} onOpenHistory={onOpenHistory} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
         </span>
       </div>
 
@@ -202,6 +209,7 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
                   onClick={() => openSetDialog(i + 1, set)}
                   // Each set in its own unit, whatever the exercise's setting is now.
                   unit={set.unit}
+                  loadStyle={style}
                   splitText={set.splitSides ? grit.singleSidedSummary(splitSidesToJs(set.splitSides), setUnit(set)) : undefined}
                 />
                 {powerlifting && (set.failed || (set.rpe ?? 0) >= GRIND_RPE) && <MissRow number={i + 1} set={set} lift={grit.mainLiftOf(item.exercise) ?? null} onSelect={(point) => void actions.setMissPoint(set.id, point)} />}
@@ -223,6 +231,7 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
       {entering ? (
         <>
           <hr className="today-hairline" />
+          {hint && <p className="today-muted body-small">{hint}</p>}
           {/* A change of weight field (kg, whole plates, half steps) starts the editor afresh: nothing typed in one is read as the other. */}
           <Editor key={weightKind(setUnit(item), item.plateCount ?? 'OFF')} item={item} weightStepKg={weightStepKg} changePlates={changePlates} actions={actions} />
         </>
@@ -602,12 +611,16 @@ export function ExerciseRow({
   item,
   onClick,
   onSkipToday,
+  onSwapToday,
+  onOpenHistory,
   onCountPlates,
   onToggleSingleSided,
 }: {
   item: TodayItem
   onClick: () => void
   onSkipToday?: () => void
+  onSwapToday?: () => void
+  onOpenHistory?: () => void
   onCountPlates?: () => void
   onToggleSingleSided?: () => void
 }) {
@@ -644,7 +657,7 @@ export function ExerciseRow({
           so that a long word of the name still has its room (1.13). */}
       <span className="today-row-actions">
         <InfoButton name={item.exercise.name} />
-        <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
+        <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onSwapToday={onSwapToday} onOpenHistory={onOpenHistory} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
       </span>
     </Card>
   )

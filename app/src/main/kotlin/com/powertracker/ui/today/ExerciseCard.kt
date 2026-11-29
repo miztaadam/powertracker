@@ -182,8 +182,12 @@ fun ExerciseCard(
     today: LocalDate = systemToday(),
     /** With motion on, Today's modifier for the card's content as it opens and closes ([SlidingSwap]); null otherwise. */
     slidingContent: Modifier? = null,
-    /** Opens the reason sheet; null hides the row menu (an added exercise, or one with sets). */
+    /** Opens the reason sheet; null hides Skip today in the row menu (an added exercise, or one with sets). */
     onSkipToday: (() -> Unit)? = null,
+    /** Opens the exercise picker to swap a planned exercise for today only (1.27). */
+    onSwapToday: (() -> Unit)? = null,
+    /** Opens this exercise's history screen straight from Today (1.27). */
+    onOpenHistory: (() -> Unit)? = null,
     /** Opens the plate sheet (1.17); null leaves Count plates out of the row menu. */
     onCountPlates: (() -> Unit)? = null,
     /** Toggles single-sided ("one side at a time") tracking (1.25); null leaves it out of the row menu. */
@@ -197,10 +201,10 @@ fun ExerciseCard(
 
     PtCard(modifier, spacing = Space.s) {
         if (slidingContent == null) {
-            CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onCountPlates, onToggleSingleSided, prSetIds) { selected = it }
+            CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, onToggleSingleSided, prSetIds) { selected = it }
         } else {
             Column(slidingContent, verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onCountPlates, onToggleSingleSided, prSetIds) { selected = it }
+                CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, onToggleSingleSided, prSetIds) { selected = it }
             }
         }
     }
@@ -298,12 +302,16 @@ private fun ColumnScope.CardContent(
     extraSet: Boolean,
     onAddSet: () -> Unit,
     onSkipToday: (() -> Unit)?,
+    onSwapToday: (() -> Unit)?,
+    onOpenHistory: (() -> Unit)?,
     onCountPlates: (() -> Unit)?,
     onToggleSingleSided: (() -> Unit)?,
     prSetIds: Set<Long>,
     onSelect: (Pair<Int, StoredSet>) -> Unit,
 ) {
     val id = item.exercise.id
+    val loadStyle = com.powertracker.ui.components.loadStyleOf(item.exercise)
+    val hint = com.powertracker.ui.components.loadHint(loadStyle, item.unit)
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints {
         // PtCard's own padding, Space.l on each side, is part of the card's width.
@@ -332,7 +340,7 @@ private fun ColumnScope.CardContent(
                     else -> Pill("Set ${item.sets.size + 1}")
                 }
             }
-            GuideAndMenu(item.exercise.name, onSkipToday, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
+            GuideAndMenu(item.exercise.name, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
         }
     }
 
@@ -373,6 +381,7 @@ private fun ColumnScope.CardContent(
                         drawIn = drawIn,
                         unit = set.unit,
                         splitSides = set.splitSides,
+                        loadStyle = loadStyle,
                     )
                     if (!bodybuilding && (set.failed || (set.rpe ?: 0.0) >= GRIND_RPE)) {
                         MissRow(i + 1, set, item.exercise.mainLift) { actions.onMissPoint(stored.id, it) }
@@ -406,6 +415,9 @@ private fun ColumnScope.CardContent(
         // The entry, or once the sets are done, the way on: one slides closed as the other slides open.
         SlidingBlock(entering, spacing = Space.s) {
             SoftDivider()
+            if (hint != null) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = PowertrackerTheme.colors.muted)
+            }
             Editor(item, weightStepKg, changePlates, actions)
         }
         SlidingBlock(!entering, spacing = Space.s) {
@@ -715,20 +727,22 @@ internal fun stacksActions(width: Dp, fontScale: Float): Boolean = width / fontS
 private fun GuideAndMenu(
     name: String,
     onSkipToday: (() -> Unit)?,
+    onSwapToday: (() -> Unit)?,
+    onOpenHistory: (() -> Unit)?,
     onCountPlates: (() -> Unit)?,
     singleSided: Boolean,
     onToggleSingleSided: (() -> Unit)?,
     stacked: Boolean,
 ) {
-    val menu = onSkipToday != null || onCountPlates != null || onToggleSingleSided != null
+    val menu = onSkipToday != null || onSwapToday != null || onOpenHistory != null || onCountPlates != null || onToggleSingleSided != null
     if (stacked && menu) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             InfoButton(name)
-            SkipMenuButton(name, onSkipToday, onCountPlates = onCountPlates, singleSided = singleSided, onToggleSingleSided = onToggleSingleSided)
+            SkipMenuButton(name, onSkipToday, onSwapToday = onSwapToday, onOpenHistory = onOpenHistory, onCountPlates = onCountPlates, singleSided = singleSided, onToggleSingleSided = onToggleSingleSided)
         }
     } else {
         InfoButton(name)
-        if (menu) SkipMenuButton(name, onSkipToday, onCountPlates = onCountPlates, singleSided = singleSided, onToggleSingleSided = onToggleSingleSided)
+        if (menu) SkipMenuButton(name, onSkipToday, onSwapToday = onSwapToday, onOpenHistory = onOpenHistory, onCountPlates = onCountPlates, singleSided = singleSided, onToggleSingleSided = onToggleSingleSided)
     }
 }
 
@@ -739,6 +753,8 @@ fun ExerciseRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onSkipToday: (() -> Unit)? = null,
+    onSwapToday: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
     onCountPlates: (() -> Unit)? = null,
     onToggleSingleSided: (() -> Unit)? = null,
 ) {
@@ -779,7 +795,7 @@ fun ExerciseRow(
                     }
                 }
             }
-            GuideAndMenu(item.exercise.name, onSkipToday, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
+            GuideAndMenu(item.exercise.name, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
         }
     } }
 }

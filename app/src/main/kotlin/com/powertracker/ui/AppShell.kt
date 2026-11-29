@@ -207,6 +207,7 @@ fun AppShell(
                     onSetLogged = rest.onSetLogged,
                     restTimer = rest.restTimer,
                     onOpenPlan = ::goalsChanged,
+                    onOpenExercise = { nav.navigate(Routes.exerciseHistory(it)) },
                 )
             }
             composable(Tab.COACH.route) { CoachScreen(training, advice, settings, onOpenPlan = ::goalsChanged, onCheckIn = ::checkIn) }

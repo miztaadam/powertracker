@@ -141,6 +141,7 @@ fun TodayScreen(
     onSetLogged: (isMainOrVariation: Boolean) -> Unit = {},
     restTimer: RestTimerUi? = null,
     onOpenPlan: () -> Unit = {},
+    onOpenExercise: ((Long) -> Unit)? = null,
 ) {
     val viewModel = rememberTodayViewModel(training, advice, settings, today)
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -222,7 +223,7 @@ fun TodayScreen(
             onClearPendingRight = viewModel::clearPendingRight,
         )
     }
-    TodayContent(state, actions, restTimer, snackbar)
+    TodayContent(state, actions, restTimer, snackbar, onOpenExercise = onOpenExercise)
 }
 
 /**
@@ -257,6 +258,7 @@ fun TodayContent(
     actions: TodayActions,
     restTimer: RestTimerUi? = null,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    onOpenExercise: ((Long) -> Unit)? = null,
 ) {
     val items = state.items
     val inSession = state.inSession
@@ -264,6 +266,8 @@ fun TodayContent(
     var picking by rememberSaveable { mutableStateOf(false) }
     // The exercise whose reason sheet is open; kept across recreation, so the question is still there.
     var skippingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Swap for today only (1.27): skips the planned exercise with BUSY and adds the chosen substitute to today's session.
+    var swappingId by rememberSaveable { mutableStateOf<Long?>(null) }
     // The exercise whose plate sheet is open (1.17), the unit it was in when the sheet opened and whether it had sets
     // in that unit: a choice applies when tapped, so the live values change under the open sheet, and the note is about
     // the unit the sheet opened in.
@@ -475,6 +479,8 @@ fun TodayContent(
                                     ExerciseRow(
                                         item, onClick = { activeId = item.exercise.id }, modifier = rowModifier,
                                         onSkipToday = if (item.canSkip) ({ skippingId = item.exercise.id }) else null,
+                                        onSwapToday = if (item.canSkip) ({ swappingId = item.exercise.id }) else null,
+                                        onOpenHistory = if (onOpenExercise != null && item.exercise.id > 0L) ({ onOpenExercise(item.exercise.id) }) else null,
                                         onCountPlates = countPlates(item),
                                         onToggleSingleSided = toggleSingleSided,
                                     )
@@ -497,6 +503,8 @@ fun TodayContent(
                                         today = state.date,
                                         slidingContent = content,
                                         onSkipToday = if (item.canSkip) ({ skippingId = item.exercise.id }) else null,
+                                        onSwapToday = if (item.canSkip) ({ swappingId = item.exercise.id }) else null,
+                                        onOpenHistory = if (onOpenExercise != null && item.exercise.id > 0L) ({ onOpenExercise(item.exercise.id) }) else null,
                                         onCountPlates = countPlates(item),
                                         onToggleSingleSided = toggleSingleSided,
                                         prSetIds = state.prSetIds,
@@ -538,6 +546,42 @@ fun TodayContent(
                 actions.onSkip(skipping.exercise.id, skipping.planned?.id, reason)
             },
             onDismiss = { skippingId = null },
+        )
+    }
+
+    // Swap for today only (1.27): skips the planned exercise with BUSY and adds the picked replacement to today's session.
+    val swapping = swappingId?.let { id -> items.firstOrNull { it.exercise.id == id } }
+    if (swappingId != null && !state.loading && (swapping == null || !swapping.canSkip)) {
+        LaunchedEffect(swappingId) { swappingId = null }
+    }
+    if (swapping != null && swapping.canSkip) {
+        val swapCreateFailures = remember { HeldFailures() }
+        ExercisePickerScreen(
+            title = "Swap ${swapping.exercise.name}",
+            exercises = state.exercises,
+            recentIds = state.recentIds,
+            onPick = { entry ->
+                val name = entry.catalogueName
+                val id = if (name != null) actions.onAddFromCatalogue(name) else entry.exerciseId?.also(actions.onAddExercise)
+                if (id != null && id != swapping.exercise.id) {
+                    haptics.tick()
+                    activeId = id
+                    actions.onSkip(swapping.exercise.id, swapping.planned?.id, com.powertracker.domain.model.SkipReason.BUSY)
+                }
+                swappingId = null
+            },
+            onCreateCustom = { name, category, parent, muscles ->
+                actions.onCreateExercise(name, category, parent, muscles, swapCreateFailures::add) { id ->
+                    if (id != swapping.exercise.id) {
+                        haptics.tick()
+                        activeId = id
+                        actions.onSkip(swapping.exercise.id, swapping.planned?.id, com.powertracker.domain.model.SkipReason.BUSY)
+                    }
+                    swappingId = null
+                }
+            },
+            onDismiss = { swappingId = null },
+            createFailures = swapCreateFailures,
         )
     }
 
