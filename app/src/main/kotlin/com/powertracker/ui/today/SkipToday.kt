@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,8 @@ import kotlinx.coroutines.delay
 // Skipping a planned exercise for today (skip-a-planned-exercise spec, "What you see on Today"). The web app's Today
 // uses the same words.
 const val SKIP_TODAY = "Skip today"
+const val SWAP_FOR_TODAY = "Swap for today"
+const val EXERCISE_HISTORY = "Exercise history"
 const val ONE_SIDE_AT_A_TIME = "One side at a time"
 const val UNDO = "Undo"
 const val SKIPPED_TODAY = "Skipped today"
@@ -86,7 +90,8 @@ internal const val SKIP_SHEET_TAP_WINDOW_MS = 300L
 val TodayItem.canSkip: Boolean get() = planned != null && sets.isEmpty()
 
 /**
- * The row menu (⋮): Skip today with [onSkipToday], Count plates on this machine with [onCountPlates] (1.17),
+ * The row menu (⋮): Skip today with [onSkipToday], Swap for today with [onSwapToday] (1.27),
+ * Exercise history with [onOpenHistory] (1.27), Count plates on this machine with [onCountPlates] (1.17),
  * and One side at a time with [onToggleSingleSided] (1.25). Draws nothing when none are given.
  */
 @Composable
@@ -94,11 +99,13 @@ fun SkipMenuButton(
     name: String,
     onSkipToday: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onSwapToday: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
     onCountPlates: (() -> Unit)? = null,
     singleSided: Boolean = false,
     onToggleSingleSided: (() -> Unit)? = null,
 ) {
-    if (onSkipToday == null && onCountPlates == null && onToggleSingleSided == null) return
+    if (onSkipToday == null && onSwapToday == null && onOpenHistory == null && onCountPlates == null && onToggleSingleSided == null) return
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         PtIconButton(onClick = { open = true }, modifier = Modifier.size(Space.touch)) {
@@ -110,6 +117,26 @@ fun SkipMenuButton(
                     open = false
                     onSkipToday()
                 }
+            }
+            if (onSwapToday != null) {
+                PtDropdownMenuItem(
+                    text = { Text(SWAP_FOR_TODAY) },
+                    leadingIcon = { Icon(Icons.Filled.SwapHoriz, null) },
+                    onClick = {
+                        open = false
+                        onSwapToday()
+                    },
+                )
+            }
+            if (onOpenHistory != null) {
+                PtDropdownMenuItem(
+                    text = { Text(EXERCISE_HISTORY) },
+                    leadingIcon = { Icon(Icons.Filled.History, null) },
+                    onClick = {
+                        open = false
+                        onOpenHistory()
+                    },
+                )
             }
             if (onCountPlates != null) {
                 PlateMenuItem {

@@ -71,7 +71,7 @@ function screenFor(route: Route, db: GritDb, { session, browser, planMessage, se
   const openCheckIn = () => navigate({ page: 'checkIn' })
   if ('tab' in route) {
     const openPlan = () => navigate({ tab: 'plan' })
-    if (route.tab === 'today') return <TodayView db={db} session={session} onOpenCoach={() => navigate({ tab: 'coach' })} onOpenSettings={openSettings} onOpenPlan={openPlan} onOpenBuilder={openBuilder} banner={<InstallCard db={db} />} />
+    if (route.tab === 'today') return <TodayView db={db} session={session} onOpenCoach={() => navigate({ tab: 'coach' })} onOpenSettings={openSettings} onOpenPlan={openPlan} onOpenBuilder={openBuilder} onOpenExercise={(exerciseId) => navigate({ page: 'exercise', exerciseId })} banner={<InstallCard db={db} />} />
     if (route.tab === 'coach') return <CoachScreen db={db} onOpenPlan={openPlan} onOpenBuilder={openBuilder} onOpenCheckIn={openCheckIn} />
     if (route.tab === 'progress') return <ProgressScreen db={db} onOpenLift={(lift) => navigate({ page: 'lift', lift })} onOpenExercise={(exerciseId) => navigate({ page: 'exercise', exerciseId })} onOpenHistory={() => navigate({ page: 'history' })} onCheckIn={openCheckIn} />
     if (route.tab === 'exercises') return <ExercisesScreen db={db} session={session} browser={browser} onOpenPlan={() => navigate({ tab: 'plan' })} onOpenToday={() => navigate({ tab: 'today' })} />

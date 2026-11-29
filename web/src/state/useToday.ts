@@ -13,6 +13,8 @@ import { grit, JsCoachSettings, JsExercise, JsHistory, JsSet, type JsLibraryExer
 import { createCustomExercise, library, recentExerciseIds, type CustomExercise } from './exercisePicker'
 import { warmUpSets, type WarmUpSet } from './warmUp'
 import { supersetHalves } from '../db/supersets'
+import { isAssistedNewPr, invertAssistedTarget } from './assisted'
+import { isAssistedName } from '../ui/components/loadStyle'
 
 /**
  * The numbers in the steppers for the next set. `weightKg` is null until the lifter enters one; it is a plate number when
@@ -486,11 +488,27 @@ async function coachPass(db: GritDb, date: string, today: () => string): Promise
       const fresh: AdviceRow[] = []
       // Every skip, both sides': a pain skip on either holds the exercise's weight (1.13).
       const held = skips.map(skipToJs)
+      const exerciseById = new Map(history.exercises.map((e) => [e.id, e]))
       for (const a of grit.coachingTargetsForWithSkips(side, weekdayOf(date), history, (plan as PlannedItem[]).map(planItemToJs), coachSettings(settings), date, prior, held)) {
         const target = parseTarget(a.payloadJson)
         if (target == null || known.has(targetKey(target))) continue
         known.add(targetKey(target))
-        fresh.push(withoutId(adviceFromJs(a)))
+        const row = withoutId(adviceFromJs(a))
+        const ex = exerciseById.get(target.exerciseId)
+        if (ex && isAssistedName(ex.name)) {
+          const last = lastTimes(history, side, date).get(target.exerciseId)
+          const lastWeight = last && last.sets.length > 0 ? Math.min(...last.sets.map((s) => s.weightKg)) : null
+          if (lastWeight != null && target.weightKg > lastWeight) {
+            const plateStep = ex.plateCount === 'HALF' ? 0.5 : 1
+            const weightStep = settings.changePlates ? 1.25 : 2.5
+            const lowered = invertAssistedTarget(lastWeight, target.weightKg, target.unit ?? 'KG', plateStep, weightStep)
+            const payload = JSON.parse(row.payloadJson) as Record<string, unknown>
+            payload.weightKg = lowered
+            row.payloadJson = JSON.stringify(payload)
+            row.reason = row.reason.replace('Time to add weight.', 'Time to lower assistance.')
+          }
+        }
+        fresh.push(row)
       }
       writing = true
       if (fresh.length > 0) await db.advice.bulkAdd(fresh)
@@ -537,6 +555,14 @@ export function isNewBest(
 ): boolean {
   // A record is only ever a kg set: a plate number is never judged a best (1.17).
   if (row.exerciseId == null || setUnit(row) !== 'KG') return false
+  const ex = history.exercises.find((e) => e.id === row.exerciseId)
+  if (ex && isAssistedName(ex.name)) {
+    const prior = history.sessions
+      .filter((s) => s.mode === side && s.date <= date)
+      .flatMap((s) => s.sets)
+      .filter((s) => s.exerciseId === row.exerciseId && (s.unit ?? 'KG') === 'KG')
+    return isAssistedNewPr(prior, row)
+  }
   return grit.isNewPr(history, new JsSet(row.exerciseId, row.weightKg, row.reps, row.rpe, row.failed, null, false, 'KG'), date, side)
 }
 
