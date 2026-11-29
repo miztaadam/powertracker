@@ -145,11 +145,11 @@ class ProgressViewModel(
                         .sortedBy { it.date }
                         .mapNotNull { s ->
                             val best = com.powertracker.ui.components.AssistedMath.bestSet(s.sets.filter { it.exerciseId == trend.exerciseId })
-                            best?.let { com.powertracker.domain.progress.SessionBest(s.date, it) }
+                            best?.let { s.date to it }
                         }
                         .takeLast(4)
                     val goingUp = if (recent.size >= 2) {
-                        com.powertracker.ui.components.AssistedMath.isBetter(recent.last().set, recent[recent.lastIndex - 1].set)
+                        com.powertracker.ui.components.AssistedMath.isBetter(recent.last().second, recent[recent.lastIndex - 1].second)
                     } else {
                         null
                     }

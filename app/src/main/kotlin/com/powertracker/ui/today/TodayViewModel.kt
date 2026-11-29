@@ -442,7 +442,7 @@ class TodayViewModel(
                             val target = a.payload as? AdvicePayload.Target ?: return@map a
                             val ex = history.exercises[target.exerciseId] ?: return@map a
                             if (!com.powertracker.ui.components.isAssistedName(ex.name)) return@map a
-                            val lastSets = history.lastTime(target.exerciseId, mode, date)?.sets.orEmpty()
+                            val lastSets = history.lastTimes(mode, date)[target.exerciseId]?.sets.orEmpty()
                             val lastWeight = lastSets.minOfOrNull { it.weightKg } ?: return@map a
                             if (target.weightKg <= lastWeight) return@map a
                             val plateStep = PlateStack.step(ex.plateCount)
