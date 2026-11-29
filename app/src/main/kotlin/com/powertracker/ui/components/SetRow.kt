@@ -1,9 +1,13 @@
 package com.powertracker.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,12 +23,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -42,20 +50,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.Column
 import com.powertracker.domain.model.LoadUnit
 import com.powertracker.domain.model.SplitSides
 import com.powertracker.domain.stack.PlateStack
 import com.powertracker.domain.unilateral.SingleSided
+import com.powertracker.ui.theme.LocalMotion
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
 import com.powertracker.ui.theme.Tone
+import kotlinx.coroutines.launch
 
 enum class SetState { PLANNED, DONE, FAILED }
 
 /** A done set's tick drawing itself in, for tests: read it for how far (0 to 1) through its time it is. */
 val TickDrawIn = SemanticsPropertyKey<() -> Float>("TickDrawIn")
 private var SemanticsPropertyReceiver.tickDrawIn by TickDrawIn
+
+private val PR_SHIMMER_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val PR_POP_EASING = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
 
 /**
  * One set: number, weight × reps @ RPE, and its state. Planned sets are dimmed, done sets get a
@@ -82,13 +94,32 @@ fun SetRow(
     unit: LoadUnit = LoadUnit.KG,
     /** Version 8 (1.25): both halves of a single-sided set ("R 12 · L 10"); null for a normal set. */
     splitSides: SplitSides? = null,
+    /** Plays a one-shot molten gold shimmer & PR badge pop when a new PR was just logged. */
+    celebratePr: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val pt = PowertrackerTheme.colors
+    val motion = LocalMotion.current
     val strong = if (state == SetState.PLANNED) scheme.onSurfaceVariant else scheme.onSurface
     val soft = pt.muted
     val plates = unit == LoadUnit.PLATES
     val splitText = splitSides?.let { SingleSided.summaryText(it, unit) }
+
+    // One-shot PR celebration: molten gold shimmer sweep (900 ms) and PR pill pop (480 ms).
+    val prShimmer = remember { Animatable(if (celebratePr && isPr && motion) 0f else 1f) }
+    val prPop = remember { Animatable(if (celebratePr && isPr && motion) 0f else 1f) }
+    LaunchedEffect(celebratePr, isPr, motion) {
+        if (celebratePr && isPr && motion) {
+            prShimmer.snapTo(0f)
+            prPop.snapTo(0f)
+            launch { prShimmer.animateTo(1f, tween(durationMillis = 900, easing = PR_SHIMMER_EASING)) }
+            launch { prPop.animateTo(1f, tween(durationMillis = 480, easing = PR_POP_EASING)) }
+        } else {
+            prShimmer.snapTo(1f)
+            prPop.snapTo(1f)
+        }
+    }
+
     val spoken = buildString {
         if (plates) {
             append("Set $index: ${PlateStack.spoken(weightKg)} × $reps")
@@ -124,6 +155,25 @@ fun SetRow(
             .heightIn(min = Space.touch)
             .clip(MaterialTheme.shapes.small)
             .then(if (onClick != null) Modifier.pressClickable(onClick = onClick) else Modifier)
+            .drawWithContent {
+                drawContent()
+                val p = prShimmer.value
+                if (celebratePr && isPr && motion && p < 1f) {
+                    val alpha = if (p < 0.18f) (p / 0.18f) else ((1f - p) / 0.82f)
+                    val travel = (-1.2f + 2.5f * p) * size.width
+                    val slant = size.height * 0.27f
+                    val brush = Brush.linearGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to Color(0xFFFFCC4D).copy(alpha = 0.24f * alpha),
+                        0.50f to Color(0xFFFFE894).copy(alpha = 0.42f * alpha),
+                        0.55f to Color(0xFFFFCC4D).copy(alpha = 0.20f * alpha),
+                        1.0f to Color.Transparent,
+                        start = Offset(travel, 0f),
+                        end = Offset(travel + size.width + slant, size.height),
+                    )
+                    drawRect(brush)
+                }
+            }
             .clearAndSetSemantics {
                 text = AnnotatedString(spoken)
                 if (drawIn != null && state == SetState.DONE) tickDrawIn = drawIn
@@ -145,7 +195,20 @@ fun SetRow(
             }
         }
         if (isTopSet) Pill("Top set")
-        if (isPr) Pill("PR", tone = Tone.SUCCESS, icon = Icons.Filled.EmojiEvents)
+        if (isPr) {
+            val pillModifier = if (celebratePr && motion && (prPop.isRunning || prPop.value != 1f)) {
+                Modifier.graphicsLayer {
+                    val p = prPop.value
+                    val scale = 0.72f + 0.28f * p
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = (p / 0.65f).coerceIn(0f, 1f)
+                }
+            } else {
+                Modifier
+            }
+            Pill("PR", modifier = pillModifier, tone = Tone.SUCCESS, icon = Icons.Filled.EmojiEvents)
+        }
         Box(Modifier.weight(1f))
         when (state) {
             SetState.PLANNED -> Box(Modifier.padding(end = 2.dp).size(24.dp).border(1.5.dp, scheme.outline, CircleShape))
