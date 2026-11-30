@@ -58,6 +58,13 @@ fun moreWorkChoiceLine(payload: AdvicePayload.MoreWork): String {
     return "Add one of these on ${weekdayName(new.weekday)}, ${new.sets} × ${repsText(new.repsLow, new.repsHigh)} @ ${formatRpe(new.rpe)}"
 }
 
+/**
+ * A button that names an exercise ("Add …", "Swap for …") shows the name whole, on as many lines as it takes (1.28). On
+ * one line, the default, "Swap for Cable overhead triceps extension" lost its last word without a mark on a phone
+ * 360 dp wide at the usual text size.
+ */
+private const val NAME_LINES = Int.MAX_VALUE
+
 /** A selection's button: "Add Pec deck". */
 fun moreWorkChoiceButton(name: String): String = "Add $name"
 
@@ -112,7 +119,7 @@ fun MoreWorkCard(
             Text(weeklyLine(payload), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 for (name in choices) {
-                    SecondaryButton(moreWorkChoiceButton(name), { onChoose(name) }, Modifier.fillMaxWidth(), compact = true)
+                    SecondaryButton(moreWorkChoiceButton(name), { onChoose(name) }, Modifier.fillMaxWidth(), compact = true, textMaxLines = NAME_LINES)
                 }
             }
         }
@@ -147,7 +154,7 @@ fun SkipCard(advice: Advice, payload: AdvicePayload.Skipped, onSwap: (String) ->
             {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     for (name in payload.alternatives) {
-                        SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true)
+                        SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true, textMaxLines = NAME_LINES)
                     }
                 }
             }
@@ -166,7 +173,7 @@ fun SwapCard(advice: Advice, payload: AdvicePayload.Swap, onSwap: (String) -> Un
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
             for (name in payload.alternatives) {
-                SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true)
+                SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true, textMaxLines = NAME_LINES)
             }
         }
     }
