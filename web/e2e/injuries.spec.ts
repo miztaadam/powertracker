@@ -155,7 +155,7 @@ for (const scheme of ['dark', 'light'] as const) {
     await tap(page, 'Start session')
     await expect(openCard(page).getByText(HELD)).toBeVisible()
     // Tall enough for the open bench card and the two folded rows under it.
-    await shoot(page, `today-injury-${scheme}`, 1480)
+    await shoot(page, `today-injury-${scheme}`, 1150)
 
     await page.goto('/#/plan')
     await expect(wednesday(page).locator('.plan-row-injury')).toHaveCount(2)
