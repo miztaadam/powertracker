@@ -2290,3 +2290,11 @@ Asked for by the owner on 2026-11-30, passing on a user's request: "a selection 
 
 **Baseline before the work, on 1.27 as published (`c4a1371`):** CI passed there (Kotlin, web, both browser passes). The timing checks, which CI does not run, were run here three times on a clean copy: 6 of 6 each.
 
+**Checked on the branch, 2026-11-30, commit `e474a66`, one round with nothing running beside it, all passing:**
+- Kotlin: shared rules 1033 (JVM) and 1086 (as JavaScript); Android app 1203 (1 skipped, as before); the generated web copy of the shared rules is up to date.
+- Web: type check; unit tests; the build.
+- Browser tests as an iPhone: 539 passed, 12 skipped (as before), none left unrun. As an Android phone (CI's list): 271 passed, 12 skipped.
+- The timing checks, three runs: 6 of 6 each time.
+- **Caught on the way, by tests that were already there:** on the web the card's own "Add to plan" passed the tap itself along as if it were a choice, so nothing was added; five existing tests failed until it was fixed.
+- **Not checked:** a real phone; real Safari; CI on this branch.
+
