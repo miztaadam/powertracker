@@ -17,6 +17,7 @@ import com.powertracker.domain.injury.Joint.SHOULDER
 import com.powertracker.domain.injury.Joint.WRIST
 import com.powertracker.domain.library.Library
 import com.powertracker.domain.library.MuscleGroup
+import com.powertracker.domain.model.AccessoryPrescription
 import com.powertracker.domain.model.Advice
 import com.powertracker.domain.model.AdvicePayload
 import com.powertracker.domain.model.AdviceType
@@ -223,6 +224,22 @@ class InjuryCoachTest {
         assertEquals(listOf(AdviceType.STALL), bench(settings(KNEE)).map { it.type })
     }
 
+    @Test
+    fun aStalledLift_isNotGivenAccessoriesThatLoadAMarkedJoint() {
+        val now = day(28)
+        val deadliftFlat = history(start) { for (w in 0 until 5) session(w * 7) { deadlift(180.0, 5) } }
+        fun stall(settings: CoachSettings) = Coaching.evaluate(POWERLIFTING, deadliftFlat, emptyList(), settings, now, emptyList()).filter { it.type == AdviceType.STALL }
+        val free = stall(settings()).single()
+        val names = (free.payload as AdvicePayload.Accessories).items.map { it.exerciseName }
+        // The joints its accessories load that the deadlift itself does not: marked, the lift is not held, and the card
+        // is still not made, because applying it would add an exercise that loads the joint.
+        val beside = names.flatMap { JointLoad.of(Library.find(it)!!) }.toSet() - JointLoad.LIFTS.getValue(MainLift.DEADLIFT)
+        for (joint in beside) assertEquals(emptyList(), stall(settings(joint)), "$joint, $names")
+        // A joint none of them loads changes nothing.
+        val untouched = Joint.entries.first { joint -> names.none { loads(it, joint) } && joint !in JointLoad.LIFTS.getValue(MainLift.DEADLIFT) }
+        assertEquals(listOf(free.payload), stall(settings(untouched)).map { it.payload })
+    }
+
     // ---- a way round, and the stored cards ----
 
     @Test
@@ -284,6 +301,20 @@ class InjuryCoachTest {
         assertTrue(Injuries.shows(swap, exercises, setOf(SHOULDER)))
         // A skip card says what happened: it stays.
         assertTrue(Injuries.shows(skipped, exercises, setOf(KNEE)))
+        // A stalled lift's accessories go into the plan together: one that loads the marked joint keeps the card back,
+        // whenever it was made.
+        val stalled = AdvicePayload.Accessories(listOf(AccessoryPrescription("Close-grip bench", 3, 3, 5), AccessoryPrescription("Triceps pushdown", 3, 8, 12)))
+        assertTrue(Injuries.shows(stalled, exercises, emptySet()))
+        assertFalse(Injuries.shows(stalled, exercises, setOf(SHOULDER)))
+        assertFalse(Injuries.shows(stalled, exercises, setOf(Joint.ELBOW)))
+        assertTrue(Injuries.shows(stalled, exercises, setOf(KNEE)))
+        // A weak point is its lift.
+        val weak = AdvicePayload.WeakPoint(MainLift.SQUAT, null)
+        assertTrue(Injuries.shows(weak, exercises, emptySet()))
+        assertFalse(Injuries.shows(weak, exercises, setOf(KNEE)))
+        assertTrue(Injuries.shows(weak, exercises, setOf(Joint.NECK)))
+        // A deload is about no one exercise.
+        assertTrue(Injuries.shows(AdvicePayload.Deload(), exercises, Joint.entries.toSet()))
     }
 
     @Test

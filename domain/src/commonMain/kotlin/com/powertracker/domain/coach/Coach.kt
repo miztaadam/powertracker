@@ -107,7 +107,8 @@ object Coach {
             // to build up now.
             val heldForInjury = lift != null && (advice.type == AdviceType.STALL || advice.type == AdviceType.WEAK_POINT) &&
                 JointLoad.LIFTS.getValue(lift).any { it in settings.injured }
-            !heldForInjury && notRepeated(advice, priorAdvice, today) &&
+            // Nor is a stalled lift given accessories that load one, whichever lift it is: the card is not made.
+            !heldForInjury && Injuries.shows(advice.payload, emptyMap(), settings.injured) && notRepeated(advice, priorAdvice, today) &&
                 !stallCoolingDown(advice, priorAdvice, today) &&
                 (lift == null || (hasMinimumHistory(lift, stats, history) && !shownThisWeek(lift, priorAdvice, today)))
         }

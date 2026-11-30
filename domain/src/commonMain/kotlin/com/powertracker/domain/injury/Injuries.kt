@@ -54,7 +54,9 @@ object Injuries {
      * Whether a stored card still has something to offer with [injured] marked. More work: not when it adds a set to
      * an exercise that loads one, nor when the exercise it adds does and [choices] (its selection as it is now) is
      * empty. A stuck exercise's swap: not when the exercise itself is held for an injury, nor with no alternative left.
-     * A skip card stays: it says what happened, with or without alternatives. Every other card is not about one exercise.
+     * A skip card stays: it says what happened, with or without alternatives. A stalled lift's accessories: not when
+     * one of them loads a marked joint (they are added together). A weak point: not when its lift loads one. Every
+     * other card (a deload, a re-entry) is not about one exercise. [exercises] is not read for those last two.
      */
     fun shows(payload: AdvicePayload, exercises: Map<Long, Exercise>, injured: Set<Joint>, choices: List<String> = emptyList()): Boolean {
         if (injured.isEmpty()) return true
@@ -65,6 +67,11 @@ object Injuries {
                     (new == null || allows(new.name, injured) || choices.isNotEmpty())
             }
             is AdvicePayload.Swap -> (exercises[payload.exerciseId]?.let { allows(it, injured) } ?: true) && offered(payload.alternatives, injured).isNotEmpty()
+            // A stalled lift's accessories are added together, so the card is whole or not there: one that loads a
+            // marked joint keeps it back.
+            is AdvicePayload.Accessories -> payload.items.all { allows(it.exerciseName, injured) }
+            // A weak point to build up is its lift; one that loads a marked joint is held, not built up.
+            is AdvicePayload.WeakPoint -> JointLoad.LIFTS.getValue(payload.lift).none { it in injured }
             else -> true
         }
     }

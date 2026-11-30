@@ -267,17 +267,11 @@ class InjuryScreensTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h2400dp-xhdpi")
+    @Config(qualifiers = "w320dp-h4000dp-xhdpi")
     fun at320dp_theInjuryChipsAndTheirNoteAreWhole_atEveryTextSize() {
         show { SettingsContent(AppSettings(injured = setOf(Joint.LOWER_BACK)), onUpdate = {}, onExport = {}, onRestore = {}, onBack = {}, onInjury = { _, _ -> }) }
-        for (s in listOf(1f, 1.3f, 2f)) {
-            scale = s
-            compose.waitForIdle()
-            val checked = runCatching { compose.assertTextsFitInEveryWindow(compose.onRoot().fetchSemanticsNode().boundsInRoot.width) }
-            // The whole screen is not this test's to answer for: its own texts are.
-            val mine = Joint.entries.map { it.label } + INJURIES_NOTE
-            checked.exceptionOrNull()?.let { e -> assertTrue("text × $s: ${e.message}", mine.none { "\"$it\"" in e.message.orEmpty() }) }
-            for (text in mine) assertTrue("text × $s: $text is drawn", shown(text))
-        }
+        // The whole Settings screen is held to it, so nothing else on it can stand in for the chips.
+        everyTextWhole("Settings")
+        for (text in Joint.entries.map { it.label } + INJURIES_NOTE) assertTrue("$text is drawn", shown(text))
     }
 }
