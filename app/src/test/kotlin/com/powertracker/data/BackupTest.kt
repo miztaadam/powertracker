@@ -27,6 +27,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import com.powertracker.domain.injury.Joint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DayOfWeek
@@ -109,6 +110,43 @@ class BackupTest {
         val file = service.export(1234L)
         assertTrue(file.sets.isNotEmpty())
         assertEquals(BackupResult.Ok(file), Backup.decode(Backup.encode(file)))
+    }
+
+    // ---- 1.29: the joints marked as injured, a setting with no new backup version ----
+
+    @Test
+    fun injured_isInTheBackup_onlyWhenThereAreAny_andRestores() = runTest {
+        seedData()
+        // None marked: the key is not written, so the file is the one there was before 1.29.
+        assertFalse(Backup.encode(service.export(1L)).contains("injured"))
+
+        settings.update { it.withInjury(Joint.SHOULDER, true).withInjury(Joint.LOWER_BACK, true) }
+        val file = service.export(1L)
+        assertEquals(listOf("SHOULDER", "LOWER_BACK"), file.settings.injured)
+        val text = Backup.encode(file)
+        assertTrue(text.contains(""""injured":["SHOULDER","LOWER_BACK"]"""))
+        assertEquals(BackupResult.Ok(file), Backup.decode(text))
+
+        settings.update { AppSettings() }
+        service.restore(file)
+        assertEquals(setOf(Joint.SHOULDER, Joint.LOWER_BACK), settings.settings.first().injured)
+        assertEquals(file, service.export(1L))
+    }
+
+    @Test
+    fun injured_aJointThisAppDoesNotKnow_isLeftOut_andAFileWithoutTheKeyMeansNone() = runTest {
+        seedData()
+        settings.update { it.withInjury(Joint.KNEE, true) }
+        val later = Backup.encode(service.export(1L)).replace(""""injured":["KNEE"]""", """"injured":["KNEE","LITTLE_TOE"]""")
+        val decoded = (Backup.decode(later) as BackupResult.Ok).file
+        assertEquals(setOf(Joint.KNEE), decoded.settings.toAppSettings().injured)
+
+        // A file from before 1.29 has no such key: restoring it takes the marks off.
+        val before = Backup.encode(service.export(1L)).replace(""","injured":["KNEE"]""", "")
+        assertFalse(before.contains("injured"))
+        val old = (Backup.decode(before) as BackupResult.Ok).file
+        service.restore(old)
+        assertEquals(emptySet<Joint>(), settings.settings.first().injured)
     }
 
     @Test
