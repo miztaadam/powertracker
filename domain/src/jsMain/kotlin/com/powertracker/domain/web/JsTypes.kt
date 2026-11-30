@@ -191,8 +191,17 @@ data class JsBestSet(val date: String, val set: JsSet)
 @JsExport
 data class JsExerciseTrend(val exerciseId: Int, val name: String, val bestSets: Array<JsBestSet>, val goingUp: Boolean?)
 
+/** [injured] (1.29) is the `Joint` names the lifter has marked as injured; absent or empty for none. */
 @JsExport
-data class JsCoachSettings(val defaultRpe: Double, val changePlates: Boolean)
+data class JsCoachSettings(val defaultRpe: Double, val changePlates: Boolean, val injured: Array<String> = emptyArray())
+
+/** A joint a lifter can mark as injured (1.29): its stored [name] and the [label] to show. */
+@JsExport
+data class JsJoint(val name: String, val label: String)
+
+/** A planned exercise that loads an injured joint (1.29): the `Joint` names of the injured ones it loads. */
+@JsExport
+data class JsAffected(val exerciseId: Int, val name: String, val joints: Array<String>, val isMainLift: Boolean)
 
 @JsExport
 data class JsWeeklyPoint(val weekStart: String, val value: Double)
@@ -550,7 +559,11 @@ internal fun JsHistory.toDomain() = TrainingHistory(
     baselines.map { it.toDomain() },
 )
 
-internal fun JsCoachSettings.toDomain() = CoachSettings(defaultRpe = defaultRpe, changePlates = changePlates)
+internal fun JsCoachSettings.toDomain() = CoachSettings(defaultRpe = defaultRpe, changePlates = changePlates, injured = jointsOf(injured))
+
+/** `Joint` names as the set they stand for; a name that is no joint is refused. */
+internal fun jointsOf(names: Array<String>?): Set<com.powertracker.domain.injury.Joint> =
+    names.orEmpty().mapTo(LinkedHashSet()) { parseEnum<com.powertracker.domain.injury.Joint>("injured", it) }
 
 internal fun JsAdvice.toDomain(): Advice {
     val payload = try {

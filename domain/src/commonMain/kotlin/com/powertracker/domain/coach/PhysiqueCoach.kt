@@ -1,5 +1,8 @@
 package com.powertracker.domain.coach
 
+import com.powertracker.domain.injury.Injuries
+import com.powertracker.domain.injury.Joint
+import com.powertracker.domain.injury.JointLoad
 import com.powertracker.domain.library.Equipment
 import com.powertracker.domain.library.Kind
 import com.powertracker.domain.library.Library
@@ -172,10 +175,14 @@ object PhysiqueCoach {
      * The catalogue exercises that may join [plan] for [group]: category ACCESSORY, main group [group], not in the
      * plan, every piece of equipment in the plan's equipment, nothing held or carried. In catalogue order.
      */
-    private fun candidates(group: MuscleGroup, plan: List<PlanItem>, exercises: Map<Long, Exercise>): List<LibraryExercise> {
+    private fun candidates(group: MuscleGroup, plan: List<PlanItem>, exercises: Map<Long, Exercise>, injured: Set<Joint> = emptySet()): List<LibraryExercise> {
         val equipment = planEquipment(plan, exercises)
         val planned = plan.mapNotNullTo(HashSet()) { p -> exercises[p.exerciseId]?.let { Library.normalise(it.name) } }
-        return forReps[group].orEmpty().filter { e -> e.equipment.all { it in equipment } && Library.normalise(e.name) !in planned }
+        return forReps[group].orEmpty().filter { e ->
+            e.equipment.all { it in equipment } && Library.normalise(e.name) !in planned &&
+                // 1.29: nothing that loads a joint the lifter has marked as injured.
+                (injured.isEmpty() || JointLoad.of(e).none { it in injured })
+        }
     }
 
     /** The catalogue's ACCESSORY exercises done for reps (nothing held or carried), by main group, in catalogue order. */
@@ -189,10 +196,10 @@ object PhysiqueCoach {
      * New-exercise candidates for [group], best first: those whose kind differs from the kind of every plan item whose
      * main group is [group] (they work it differently), then the rest of [order]'s keys.
      */
-    internal fun newExerciseCandidates(group: MuscleGroup, plan: List<PlanItem>, exercises: Map<Long, Exercise>): List<LibraryExercise> {
+    internal fun newExerciseCandidates(group: MuscleGroup, plan: List<PlanItem>, exercises: Map<Long, Exercise>, injured: Set<Joint> = emptySet()): List<LibraryExercise> {
         val items = plan.on(TrainingMode.BODYBUILDING)
         val kinds = items.filter { mainGroupOf(it, exercises) == group }.mapNotNull { exercises[it.exerciseId] }.map(::kindOf).toSet()
-        return order(group, candidates(group, items, exercises)) { kindOf(it) !in kinds }
+        return order(group, candidates(group, items, exercises, injured)) { kindOf(it) !in kinds }
     }
 
     /**
@@ -208,6 +215,7 @@ object PhysiqueCoach {
         plan: List<PlanItem>,
         exercises: Map<Long, Exercise>,
         mode: TrainingMode = TrainingMode.BODYBUILDING,
+        injured: Set<Joint> = emptySet(),
     ): List<LibraryExercise> {
         val group = PlanBuilder.mainGroup(exercise.muscles) ?: return emptyList()
         val kind = kindOf(exercise)
@@ -215,7 +223,7 @@ object PhysiqueCoach {
         // Abs and obliques are trained with bodyweight and bands as much as with loads: no filter for them.
         val core = group == MuscleGroup.ABS || group == MuscleGroup.OBLIQUES
         val loaded = !core && Library.find(exercise.name)?.equipment?.firstOrNull()?.let { !light(it) } ?: false
-        return order(group, candidates(group, items, exercises)) { kindOf(it) == kind }
+        return order(group, candidates(group, items, exercises, injured)) { kindOf(it) == kind }
             .filter { !loaded || !lightFirst(it) }
             .filter { mode != TrainingMode.BODYBUILDING || swapKeepsCeiling(exercise.id, it.muscles, items, exercises) }
     }
@@ -263,7 +271,7 @@ object PhysiqueCoach {
     // ---- check-in: more work ----
 
     /** A working copy of the plan while one check-in's round of suggestions is chosen. */
-    private class Working(plan: List<PlanItem>, val exercises: MutableMap<Long, Exercise>) {
+    private class Working(plan: List<PlanItem>, val exercises: MutableMap<Long, Exercise>, val injured: Set<Joint> = emptySet()) {
         val items: MutableList<PlanItem> = plan.toMutableList()
         private var nextId = -1L
         private val groups = HashMap<Long, Set<MuscleGroup>>()
@@ -299,7 +307,8 @@ object PhysiqueCoach {
     private fun choose(group: MuscleGroup, w: Working): Choice {
         val ex = w.exercises
         // 2. More sets: direct exercises under MAX_SETS, fewest sets first, then by weekday and order; at most two.
-        val direct = w.items.filter { mainGroupOf(it, ex) == group && it.sets < MAX_SETS }
+        // 1.29: never a set more on an exercise that loads an injured joint (its weight is held, not built on).
+        val direct = w.items.filter { mainGroupOf(it, ex) == group && it.sets < MAX_SETS && (ex[it.exerciseId]?.let { e -> Injuries.allows(e, w.injured) } ?: true) }
             .sortedWith(compareBy({ it.sets }, { it.weekday }, { it.order }, { it.id }))
         val chosen = mutableListOf<PlanItem>()
         val extra = mutableMapOf<MuscleGroup, Int>()
@@ -327,7 +336,7 @@ object PhysiqueCoach {
             fun items(d: DayOfWeek) = w.items.count { it.weekday == d }
             open.minWith(compareBy({ -inHalf(it) }, { items(it) }, { it }))
         }
-        val candidates = newExerciseCandidates(group, w.items, ex)
+        val candidates = newExerciseCandidates(group, w.items, ex, w.injured)
         val entry = candidates.firstOrNull { w.fits(it.muscles, NEW_SETS) }
             ?: return Choice.None(if (candidates.isEmpty() && direct.isEmpty()) NoteReason.NO_EXERCISE else NoteReason.WOULD_PASS_CEILING)
         return Choice.New(entry, day)
@@ -348,6 +357,7 @@ object PhysiqueCoach {
         plan: List<PlanItem>,
         today: LocalDate,
         priorAdvice: List<Advice> = emptyList(),
+        injured: Set<Joint> = emptySet(),
     ): CheckInOutcome {
         val items = plan.on(TrainingMode.BODYBUILDING)
         val exercises = history.exercises
@@ -358,7 +368,7 @@ object PhysiqueCoach {
         val lagging = checkIn.lagging.sortedWith(
             compareBy({ if (it in PlanBuilder.TARGET_GROUPS) 0 else 1 }, { weeklySets(items, exercises, it) }, { it.ordinal }),
         )
-        val w = Working(items, exercises.toMutableMap())
+        val w = Working(items, exercises.toMutableMap(), injured)
         val advice = mutableListOf<Advice>()
         val notes = mutableListOf<GroupNote>()
         for (group in lagging) {
@@ -445,23 +455,25 @@ object PhysiqueCoach {
      * The list is worked out when the card is drawn and is stored nowhere, so a card made before 1.28 offers it too, and
      * no stored data or backup changes. It follows the plan: an exercise added since is no longer offered.
      */
-    fun moreWorkChoices(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>): List<String> {
+    fun moreWorkChoices(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>, injured: Set<Joint> = emptySet()): List<String> {
         val new = payload.newExercise ?: return emptyList()
         val items = plan.on(TrainingMode.BODYBUILDING)
         if (inPlan(new.name, items, exercises) || items.count { it.weekday == new.weekday } >= MAX_EXERCISES) return emptyList()
-        val fitting = newExerciseCandidates(payload.group, items, exercises)
+        val fitting = newExerciseCandidates(payload.group, items, exercises, injured)
             .filter { e -> groupsOf(e.muscles).all { weeklySets(items, exercises, it) + new.sets <= WEEKLY_CEILING } }
         // The pick stands on its own feet: it need not be a candidate today (its equipment may have left the plan since).
         // Without it there is no selection: a card whose own exercise cannot be added is left to say so when applied.
-        val pick = Library.find(new.name)?.takeIf { e -> groupsOf(e.muscles).all { weeklySets(items, exercises, it) + new.sets <= WEEKLY_CEILING } }
+        val own = Library.find(new.name)?.takeIf { e -> groupsOf(e.muscles).all { weeklySets(items, exercises, it) + new.sets <= WEEKLY_CEILING } }
             ?: return emptyList()
-        val chosen = mutableListOf(pick)
-        val rest = fitting.filter { it.name != pick.name }
+        // 1.29: a pick that loads a joint marked as injured since is not offered; the others stand without it.
+        val pick = own.takeIf { e -> injured.isEmpty() || JointLoad.of(e).none { it in injured } }
+        val chosen = listOfNotNull(pick).toMutableList()
+        val rest = fitting.filter { it.name != own.name }
         for (e in rest) if (chosen.size < CHOICES && chosen.none { kindOf(it) == kindOf(e) }) chosen += e
         for (e in rest) if (chosen.size < CHOICES && e !in chosen && chosen.none { it.equipment.firstOrNull() == e.equipment.firstOrNull() }) chosen += e
         for (e in rest) if (chosen.size < CHOICES && e !in chosen) chosen += e
         // Best first: the pick, then the others as the candidates rank them.
-        return (listOf(pick) + rest.filter { it in chosen }).map { it.name }
+        return (listOfNotNull(pick) + rest.filter { it in chosen }).map { it.name }
     }
 
     /** More work that would now take a body part past the weekly ceiling. */
@@ -482,7 +494,7 @@ object PhysiqueCoach {
      * changed between the card being drawn and the tap) adds nothing; nor does a choice given to a card that adds sets,
      * which has no selection.
      */
-    fun applyMoreWork(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>, choice: String? = null): PlanChange {
+    fun applyMoreWork(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>, choice: String? = null, injured: Set<Joint> = emptySet()): PlanChange {
         if (choice != null && payload.newExercise == null) return PlanChange(emptyList(), emptyList(), emptyList(), NOTHING_ADDED, false)
         val items = inWeekOrder(plan.on(TrainingMode.BODYBUILDING))
         // Weekly sets on the current plan, raised as each change below is taken, so the ones already taken count.
@@ -507,7 +519,7 @@ object PhysiqueCoach {
         }
         val added = mutableListOf<Pair<PlanItem, String>>()
         // The lifter's choice in the card's place, by the name the list gave it; null when it is not offered any more.
-        val offered = if (choice == null) null else moreWorkChoices(payload, plan, exercises).firstOrNull { Library.normalise(it) == Library.normalise(choice) }
+        val offered = if (choice == null) null else moreWorkChoices(payload, plan, exercises, injured).firstOrNull { Library.normalise(it) == Library.normalise(choice) }
         val new = payload.newExercise?.let { if (choice == null) it else it.copy(name = offered ?: choice) }
         if (new != null) {
             when {
@@ -596,6 +608,7 @@ object PhysiqueCoach {
         checkIns: List<CheckIn>,
         priorAdvice: List<Advice>,
         today: LocalDate,
+        injured: Set<Joint> = emptySet(),
     ): List<Advice> {
         if (priorAdvice.any {
                 (it.type == AdviceType.DELOAD || it.type == AdviceType.RE_ENTRY) &&
@@ -612,6 +625,8 @@ object PhysiqueCoach {
         val out = mutableListOf<Advice>()
         for (id in items.map { it.exerciseId }.distinct()) {
             val exercise = history.exercises[id] ?: continue
+            // 1.29: an exercise held because it loads an injured joint has not stalled; its way round is Injuries'.
+            if (!Injuries.allows(exercise, injured)) continue
             val group = PlanBuilder.mainGroup(exercise.muscles) ?: continue
             if (latest != null && group in latest.growingWell) continue
             val swaps = priorAdvice.filter { it.type == AdviceType.SWAP && (it.payload as? AdvicePayload.Swap)?.exerciseId == id }
@@ -620,7 +635,7 @@ object PhysiqueCoach {
             val baseline = done.lastOrNull { it.first <= cutoff } ?: continue
             val window = done.filter { it.first > cutoff }
             if (window.size < 2 || window.any { beats(it.second, baseline.second) }) continue
-            val alternatives = swapAlternatives(exercise, items, history.exercises).take(ALTERNATIVES).map { it.name }
+            val alternatives = swapAlternatives(exercise, items, history.exercises, injured = injured).take(ALTERNATIVES).map { it.name }
             if (alternatives.isEmpty()) continue
             val weeks = baseline.first.daysUntil(today) / 7
             val reason = "${exercise.name} hasn't moved in $weeks ${if (weeks == 1) "week" else "weeks"}. " +

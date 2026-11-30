@@ -1,5 +1,6 @@
 package com.powertracker.domain.coach
 
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.library.Library
 import com.powertracker.domain.model.Advice
 import com.powertracker.domain.model.AdvicePayload
@@ -83,6 +84,7 @@ object SkipCoach {
         plan: List<PlanItem>,
         today: LocalDate,
         priorAdvice: List<Advice>,
+        injured: Set<Joint> = emptySet(),
     ): List<Advice> {
         val exercise = history.exercises[skip.exerciseId] ?: return emptyList()
         val mode = skip.mode
@@ -100,7 +102,8 @@ object SkipCoach {
 
         val main = exercise.isMainLift
         val alternatives by lazy {
-            if (main) emptyList() else PhysiqueCoach.swapAlternatives(exercise, plan.on(mode), history.exercises, mode)
+            // 1.29: never an alternative that loads a joint marked as injured.
+            if (main) emptyList() else PhysiqueCoach.swapAlternatives(exercise, plan.on(mode), history.exercises, mode, injured)
         }
         val card = pain(skip, exercise, main, today) { alternatives.take(ALTERNATIVES).map { it.name } }
             ?: busy(skip, busy, exercise, main, today) {

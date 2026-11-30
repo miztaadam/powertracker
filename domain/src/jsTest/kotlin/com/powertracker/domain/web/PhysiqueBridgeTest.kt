@@ -123,4 +123,41 @@ class PhysiqueBridgeTest {
         // The latest session was 7 days ago, outside the 7 days ending today.
         assertEquals(0, rows.first { it.group == "QUADS" }.setsDone)
     }
+
+    // ---- working around an injury (1.29) ----
+
+    @Test
+    fun injuriesCrossTheBoundary() {
+        assertContentEquals(arrayOf("NECK", "SHOULDER", "ELBOW", "WRIST", "LOWER_BACK", "HIP", "KNEE", "ANKLE"), GritDomain.joints().map { it.name }.toTypedArray())
+        assertEquals("Lower back", GritDomain.joints().first { it.name == "LOWER_BACK" }.label)
+        val extension = jsExercises.first { it.name == "Leg extension" }
+        assertContentEquals(arrayOf("KNEE"), GritDomain.jointLoad(extension))
+        assertContentEquals(arrayOf("KNEE"), GritDomain.injuryLoaded(extension, arrayOf("SHOULDER", "KNEE")))
+        assertEquals(0, GritDomain.injuryLoaded(extension, arrayOf("SHOULDER")).size)
+        assertEquals(0, GritDomain.injuryLoaded(extension, emptyArray()).size)
+
+        val affected = GritDomain.injuryAffected(jsPlan, jsExercises, "BODYBUILDING", arrayOf("KNEE"))
+        assertTrue(affected.any { it.name == "Leg extension" && it.joints.contentEquals(arrayOf("KNEE")) && !it.isMainLift })
+        assertEquals(0, GritDomain.injuryAffected(jsPlan, jsExercises, "POWERLIFTING", arrayOf("KNEE")).size)
+
+        val around = GritDomain.injuryAlternatives(extension, jsPlan, jsExercises, "BODYBUILDING", arrayOf("ANKLE"))
+        assertTrue(around.isNotEmpty())
+        val swapped = GritDomain.injurySwap(extension, around.first(), jsPlan, jsExercises, "BODYBUILDING", arrayOf("ANKLE"))
+        assertEquals("Swapped Leg extension for ${around.first()}", swapped.message)
+        assertEquals(false, GritDomain.injurySwap(extension, "Hack squat", jsPlan, jsExercises, "BODYBUILDING", arrayOf("ANKLE")).changed)
+
+        assertContentEquals(arrayOf("Leg extension"), GritDomain.injuryOffered(arrayOf("Leg extension", "Hack squat"), arrayOf("ANKLE")))
+        val out = GritDomain.physiqueAfterCheckIn(checkIn, jsHistory, jsPlan, today.toString(), emptyArray())
+        assertTrue(GritDomain.injuryShows(out.advice[0].payloadJson, jsExercises, emptyArray()))
+        // The chest card adds a set to presses: with the shoulder marked it has nothing to offer.
+        assertEquals(false, GritDomain.injuryShows(out.advice[0].payloadJson, jsExercises, arrayOf("SHOULDER")))
+        // And with the shoulder marked from the start, the check-in gives the chest no card at all.
+        val aroundShoulder = GritDomain.physiqueAfterCheckIn(checkIn, jsHistory, jsPlan, today.toString(), emptyArray(), arrayOf("SHOULDER"))
+        assertTrue(aroundShoulder.advice.none { it.payloadJson.contains("\"CHEST\"") })
+        // A name that is no joint is refused.
+        assertFailsWith<IllegalArgumentException> { GritDomain.injuryLoaded(extension, arrayOf("TOE")) }
+        // The settings carry it into the targets.
+        assertEquals(2, JsCoachSettings(8.0, false, arrayOf("KNEE", "HIP")).injured.size)
+        assertEquals(0, JsCoachSettings(8.0, false).injured.size)
+    }
 }
