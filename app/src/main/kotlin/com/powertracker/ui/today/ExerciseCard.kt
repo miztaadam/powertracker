@@ -796,8 +796,8 @@ fun ExerciseRow(
                 ) {
                     item.planned?.let { Text(planText(it), style = MaterialTheme.typography.headlineSmall, color = scheme.onSurfaceVariant, maxLines = 1) }
                     item.superset?.let { Pill(supersetTag(it.half)) }
-                    // 1.29: it loads a joint marked as injured.
-                    if (item.injured.isNotEmpty()) Pill(injuryMark(item.injured), tone = Tone.WARNING)
+                    // 1.29: it loads a joint marked as injured. Several words, so it wraps where the row is narrow.
+                    if (item.injured.isNotEmpty()) Pill(injuryMark(item.injured), tone = Tone.WARNING, maxLines = Int.MAX_VALUE)
                     when {
                         item.isComplete -> Pill("Done", tone = Tone.SUCCESS, icon = Icons.Filled.Check)
                         item.sets.isNotEmpty() && item.targetSets != null -> Pill("${item.sets.size} of ${item.targetSets}")

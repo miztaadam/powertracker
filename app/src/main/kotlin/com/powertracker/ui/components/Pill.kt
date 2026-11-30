@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.Icon
@@ -22,16 +23,22 @@ import com.powertracker.ui.theme.Tone
 import com.powertracker.ui.theme.color
 import com.powertracker.ui.theme.container
 
-/** A small, non-interactive status label. The words carry the meaning; the tone supports them. */
+/**
+ * A small, non-interactive status label. The words carry the meaning; the tone supports them.
+ *
+ * It is one line unless [maxLines] says otherwise. A label of several words ("Loads your lower back") is wider than a
+ * small phone's row at large text, and a one-line text is cut there without a sign: such a label passes
+ * `Int.MAX_VALUE` and wraps instead, on a rounded box in place of the capsule.
+ */
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.NEUTRAL, icon: ImageVector? = null) {
+fun Pill(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.NEUTRAL, icon: ImageVector? = null, maxLines: Int = 1) {
     Row(
-        modifier.background(tone.container(), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier.background(tone.container(), if (maxLines == 1) CircleShape else RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = tone.color(), modifier = Modifier.size(14.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = tone.color(), maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tone.color(), maxLines = maxLines)
     }
 }
 
