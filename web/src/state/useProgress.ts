@@ -10,6 +10,8 @@ import { historyOn } from './sides'
 import { LIFTS, type Lift } from '../router'
 import { addDays, weekStart } from './isoDate'
 import type { RatioUi } from './useCoach'
+import { assistedBestSet, isAssistedBetter } from './assisted'
+import { isAssistedName } from '../ui/components/loadStyle'
 
 /** How far back the charts look. */
 export type ChartRange = '8w' | '6m' | '1y' | 'all'
@@ -59,6 +61,7 @@ export type ProgressState = {
   volumeFrom: string | null
   volume: VolumeUi[]
   ratios: RatioUi[]
+  sideBalances?: SideBalanceUi[]
 }
 
 const CHANGE_DAYS = 28
@@ -174,7 +177,29 @@ export function buildProgress(history: JsHistory, range: ChartRange = DEFAULT_RA
     volumeFrom: volumeWeeks[0] ?? null,
     volume,
     ratios,
+    sideBalances: mapSideBalances(history),
   }
+}
+
+/** Left vs. Right balance summary for one single-sided exercise. */
+export type SideBalanceUi = {
+  exerciseId: number
+  name: string
+  weakerSide: 'LEFT' | 'RIGHT' | null
+  avgRepGap: number
+  sessionCount: number
+  summary: string
+}
+
+function mapSideBalances(history: JsHistory): SideBalanceUi[] {
+  return grit.sideBalances(history).map((r) => ({
+    exerciseId: r.exerciseId,
+    name: r.name,
+    weakerSide: (r.weakerSide ?? null) as 'LEFT' | 'RIGHT' | null,
+    avgRepGap: r.avgRepGap,
+    sessionCount: r.sessionCount,
+    summary: r.summary,
+  }))
 }
 
 /** One exercise of the bodybuilding plan on Progress: its best set in each of its last four sessions on that side. */
@@ -209,7 +234,7 @@ export type BodyPartRow = {
  * Progress on the bodybuilding side: the body parts (stage 3), in the domain's order, then the plan's exercises
  * (spec §7.6), in plan order. `checkedIn` is false until a check-in dated on or before today, as on Android.
  */
-export type BodybuildingProgressState = { loading: boolean; rows: BodybuildingRow[]; bodyParts: BodyPartRow[]; checkedIn: boolean }
+export type BodybuildingProgressState = { loading: boolean; rows: BodybuildingRow[]; bodyParts: BodyPartRow[]; checkedIn: boolean; sideBalances?: SideBalanceUi[] }
 
 /** The bodybuilding side's rows: the domain's `bodybuildingProgress` and `muscleProgressRows` over the whole log and that side's plan. */
 export function buildBodybuildingProgress(history: JsHistory, plan: (PlanItemRow & { id: number })[], today: string, checkIns: (CheckInRow & { id: number })[] = []): BodybuildingProgressState {
@@ -227,14 +252,28 @@ export function buildBodybuildingProgress(history: JsHistory, plan: (PlanItemRow
         exercisesTracked: row.exercisesTracked,
       }),
     ),
-    rows: grit.bodybuildingProgress(history, jsPlan, today).map(
-      (trend): BodybuildingRow => ({
+    rows: grit.bodybuildingProgress(history, jsPlan, today).map((trend): BodybuildingRow => {
+      if (isAssistedName(trend.name)) {
+        const recent = history.sessions
+          .filter((s) => s.mode === 'BODYBUILDING' && s.date <= today)
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .map((s) => {
+            const best = assistedBestSet(s.sets.filter((st) => st.exerciseId === trend.exerciseId))
+            return best ? { date: s.date, weightKg: best.weightKg, reps: best.reps, ...(best.unit === 'PLATES' ? { unit: 'PLATES' as const } : {}) } : null
+          })
+          .filter((x): x is NonNullable<typeof x> => x != null)
+          .slice(-4)
+        const goingUp = recent.length >= 2 ? isAssistedBetter(recent[recent.length - 1]!, recent[recent.length - 2]!) : null
+        return { exerciseId: trend.exerciseId, name: trend.name, bestSets: recent, goingUp }
+      }
+      return {
         exerciseId: trend.exerciseId,
         name: trend.name,
         bestSets: trend.bestSets.map((b) => ({ date: b.date, weightKg: b.set.weightKg, reps: b.set.reps, ...(b.set.unit === 'PLATES' ? { unit: 'PLATES' as const } : {}) })),
         goingUp: trend.goingUp ?? null,
-      }),
-    ),
+      }
+    }),
+    sideBalances: mapSideBalances(history),
   }
 }
 

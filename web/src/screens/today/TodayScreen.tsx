@@ -20,7 +20,7 @@ import { WelcomeBackCard } from '../coach/WelcomeBackCard'
 import { ExercisePicker } from '../library/ExercisePicker'
 import { TypoDialog } from './TodayDialogs'
 import { PlateCountSheet, plateNote } from './PlateCount'
-import { SkippedTodayLine, SkipReasonSheet, UNDO, skippedMessage } from './SkipToday'
+import { SkippedTodayLine, SkipReasonSheet, UNDO, skippedMessage, swappedTodayMessage } from './SkipToday'
 import './today.css'
 
 export type TodayScreenProps = {
@@ -38,6 +38,8 @@ export type TodayScreenProps = {
   onOpenPlan?: () => void
   /** Opens the plan builder, after "My goals have changed" on the bodybuilding side's welcome-back card. */
   onOpenBuilder?: () => void
+  /** Opens an exercise's history screen straight from Today's row menu (1.27). */
+  onOpenExercise?: (exerciseId: number) => void
 }
 
 /** The logging screen with a session of its own: start card, the session's exercises, or the finish summary. */
@@ -52,7 +54,7 @@ export type TodayViewProps = Omit<TodayScreenProps, 'onSetLogged'> & {
 }
 
 /** The logging screen over a session kept elsewhere, so that it outlives the screen. */
-export function TodayView({ session, db, onOpenCoach, today = todayIso, onOpenSettings, banner, onOpenPlan, onOpenBuilder }: TodayViewProps) {
+export function TodayView({ session, db, onOpenCoach, today = todayIso, onOpenSettings, banner, onOpenPlan, onOpenBuilder, onOpenExercise }: TodayViewProps) {
   const welcome = useWelcomeBack(db, today)
   const notice = (
     <>
@@ -60,7 +62,7 @@ export function TodayView({ session, db, onOpenCoach, today = todayIso, onOpenSe
       {onOpenSettings && <BackupReminderCard db={db} today={today()} onBackUp={onOpenSettings} />}
     </>
   )
-  return <TodayContent state={session} actions={session} onOpenCoach={onOpenCoach} notice={notice} welcome={<WelcomeBackCard welcome={welcome} onOpenPlan={onOpenPlan} onOpenBuilder={onOpenBuilder} />} />
+  return <TodayContent state={session} actions={session} onOpenCoach={onOpenCoach} onOpenExercise={onOpenExercise} notice={notice} welcome={<WelcomeBackCard welcome={welcome} onOpenPlan={onOpenPlan} onOpenBuilder={onOpenBuilder} />} />
 }
 
 function dateParts(isoDate: string): { weekday: string; day: string; month: string } {
@@ -79,6 +81,8 @@ export type TodayContentProps = {
   state: TodayState
   actions: TodayActions
   onOpenCoach: () => void
+  /** Opens an exercise's history screen straight from Today's row menu (1.27). */
+  onOpenExercise?: (exerciseId: number) => void
   /** Shown above the start card or the summary, never while a session is being logged. */
   notice?: ReactNode
   /** The welcome-back card: first on the screen, above the start card or the first exercise. */
@@ -91,7 +95,7 @@ const SAVE_FAILED = "Couldn't save — try again."
 const SNACKBAR_MS = 4000
 
 /** The Today screen without its data source. A write that fails says so; it never fails silently. */
-export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome }: TodayContentProps) {
+export function TodayContent({ state, actions: raw, onOpenCoach, onOpenExercise, notice, welcome }: TodayContentProps) {
   const { items } = state
   // The snackbar's message: a failed write, or a skip with its Undo (1.13). The newest replaces the one on screen, and each
   // new one shows afresh (its id changes, also when the text repeats).
@@ -136,6 +140,13 @@ export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome
   // Offered only where the exercise may count plates and the screen can store the choice: never in the guide, which
   // draws this screen with actions that have none.
   const countPlates = (item: TodayItem) => (item.plateOffered && setPlateCount ? () => openPlates(item) : undefined)
+  const setSingleSided = raw.setSingleSided
+  const toggleSingleSided = (item: TodayItem) =>
+    item.singleSidedOffered && setSingleSided
+      ? () => {
+          void setSingleSided(item.exercise.id, !item.singleSided).catch(failed)
+        }
+      : undefined
   const { weekday, day, month } = dateParts(state.date)
 
   // A catalogue exercise added without a row changes id when its first set saves the row: follow it.
@@ -185,6 +196,15 @@ export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome
     if (skippingId != null && !state.loading && !skippable) setSkippingId(null)
   }, [skippingId, skippable, state.loading])
   const skipToday = (item: TodayItem) => (canSkip(item) ? () => setSkippingId(item.exercise.id) : undefined)
+  // Swap for today only (1.27): skips the planned exercise with BUSY and adds the chosen substitute to today's session.
+  const [swappingId, setSwappingId] = useState<number | null>(null)
+  const swapping = swappingId != null ? items.find((i) => i.exercise.id === swappingId) : undefined
+  const swappable = swapping != null && canSkip(swapping)
+  useEffect(() => {
+    if (swappingId != null && !state.loading && !swappable) setSwappingId(null)
+  }, [swappingId, swappable, state.loading])
+  const swapToday = (item: TodayItem) => (canSkip(item) ? () => setSwappingId(item.exercise.id) : undefined)
+  const openHistory = (item: TodayItem) => (onOpenExercise && item.exercise.id > 0 ? () => onOpenExercise(item.exercise.id) : undefined)
   /** An answer in the sheet: the exercise is skipped, and the snackbar offers Undo once it is stored. It ticks (useToday). */
   const chooseReason = (item: TodayItem, reason: Parameters<TodayActions['skip']>[2]) => {
     setSkippingId(null)
@@ -192,6 +212,15 @@ export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome
       .skip(item.exercise.id, item.planned?.id ?? null, reason)
       .then((done) => {
         if (done) say(skippedMessage(done.name), done.skipId)
+      })
+      .catch(failed)
+  }
+  const applySwap = (item: TodayItem, pickId: number | null) => {
+    if (pickId == null || pickId === item.exercise.id) return
+    raw
+      .skip(item.exercise.id, item.planned?.id ?? null, 'BUSY')
+      .then((done) => {
+        if (done) say(swappedTodayMessage(done.name), done.skipId)
       })
       .catch(failed)
   }
@@ -243,6 +272,24 @@ export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome
           </>
         ) : (
           <>
+            {(() => {
+              const plannedTotal = items.reduce((n, i) => n + (i.targetSets ?? 0), 0)
+              const doneSets = items.reduce((n, i) => n + i.sets.length, 0)
+              if (plannedTotal <= 0) return null
+              const pct = Math.min(100, Math.round((doneSets / plannedTotal) * 100))
+              const complete = doneSets >= plannedTotal
+              return (
+                <div className="today-progress" role="progressbar" aria-label="Workout progress" aria-valuenow={doneSets} aria-valuemin={0} aria-valuemax={plannedTotal}>
+                  <div className="today-progress-head">
+                    <span className="label-small today-progress-label">{complete ? 'Workout complete' : 'Session progress'}</span>
+                    <span className="label-small today-progress-count">{`${doneSets} / ${plannedTotal} sets`}</span>
+                  </div>
+                  <div className="today-progress-track">
+                    <div className={`today-progress-fill${complete ? ' today-progress-fill-done' : ''}`} style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              )
+            })()}
             {items.map((item, i) =>
               item === active ? (
                 <div key={keyOf(item)} ref={activeCard} className="today-item" {...slideName(`item-${keyOf(item)}`)}>
@@ -257,12 +304,24 @@ export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome
                     side={state.side}
                     today={state.date}
                     onSkipToday={skipToday(item)}
+                    onSwapToday={swapToday(item)}
+                    onOpenHistory={openHistory(item)}
                     onCountPlates={countPlates(item)}
+                    onToggleSingleSided={toggleSingleSided(item)}
+                    prSetIds={state.prSetIds}
                   />
                 </div>
               ) : (
                 <div key={keyOf(item)} className="today-item" {...slideName(`item-${keyOf(item)}`)}>
-                  <ExerciseRow item={item} onClick={() => withTransition(() => setActiveId(item.exercise.id))} onSkipToday={skipToday(item)} onCountPlates={countPlates(item)} />
+                  <ExerciseRow
+                    item={item}
+                    onClick={() => withTransition(() => setActiveId(item.exercise.id))}
+                    onSkipToday={skipToday(item)}
+                    onSwapToday={swapToday(item)}
+                    onOpenHistory={openHistory(item)}
+                    onCountPlates={countPlates(item)}
+                    onToggleSingleSided={toggleSingleSided(item)}
+                  />
                 </div>
               ),
             )}
@@ -277,6 +336,46 @@ export function TodayContent({ state, actions: raw, onOpenCoach, notice, welcome
 
       {/* Back, Escape or a tap outside cancels: nothing is stored. */}
       {skipping && skippable && <SkipReasonSheet name={skipping.exercise.name} onReason={(reason) => chooseReason(skipping, reason)} onDismiss={() => setSkippingId(null)} />}
+
+      {swapping && swappable && (
+        <ExercisePicker
+          title={`Swap ${swapping.exercise.name}`}
+          exercises={state.exercises}
+          recentIds={state.recentIds}
+          onPick={(entry) => {
+            const target = swapping
+            setSwappingId(null)
+            withTransition(() => {
+              let id: number | null = null
+              if (entry.library) id = actions.addFromCatalogue(entry.library.name)
+              else if (entry.exerciseId != null) {
+                actions.addExercise(entry.exerciseId)
+                id = entry.exerciseId
+              }
+              if (id != null && id !== target.exercise.id) {
+                haptic('tick')
+                setActiveId(id)
+                applySwap(target, id)
+              }
+            })
+          }}
+          onCreateCustom={(exercise) =>
+            raw.createExercise(
+              exercise,
+              (id) => {
+                if (id != null && id !== swapping.exercise.id) {
+                  haptic('tick')
+                  setActiveId(id)
+                  applySwap(swapping, id)
+                }
+              },
+              () => setSwappingId(null),
+            )
+          }
+          onDismiss={() => setSwappingId(null)}
+          onCreateFailedWhileClosed={failed}
+        />
+      )}
 
       {platingShown && (
         <PlateCountSheet

@@ -120,6 +120,12 @@ data class TodayItem(
      * plan are on today's list, each as its own card): which half it is, the other half, and whose turn it is.
      */
     val superset: TodaySuperset? = null,
+    /** 1.25: whether this exercise may be logged one side at a time ([SingleSided.offered]). */
+    val singleSidedOffered: Boolean = false,
+    /** 1.25: whether this exercise is currently set to one side at a time ([SingleSided.active]). */
+    val singleSided: Boolean = false,
+    /** 1.25: the right side just logged for the current set while waiting for the left side; null before right is logged. */
+    val pendingRight: com.powertracker.domain.model.SideLog? = null,
 ) {
     val logged: List<LoggedSet> get() = sets.map { it.set }
     val isComplete: Boolean get() = targetSets != null && sets.size >= targetSets
@@ -154,7 +160,15 @@ const val SUPERSET_SWITCH_GUARD_MS = 1000L
 data class PendingLog(val planItemId: Long?, val exerciseId: Long, val set: LoggedSet, val warnings: List<InputWarning>)
 
 /** [skipped] is how many exercises were skipped today on the session's side ("Skip today"). */
-data class FinishSummary(val setCount: Int, val exerciseCount: Int, val newNotes: Int, val skipped: Int = 0)
+data class FinishSummary(
+    val setCount: Int,
+    val exerciseCount: Int,
+    val newNotes: Int,
+    val skipped: Int = 0,
+    val tonnageKg: Double = 0.0,
+    val prCount: Int = 0,
+    val durationMin: Int? = null,
+)
 
 /** A planned exercise skipped today on the side shown, for the "Skipped today" line and its Bring back. */
 data class SkippedToday(val exerciseId: Long, val name: String, val skipId: Long)
@@ -189,6 +203,8 @@ data class TodayState(
     val plateSaving: Boolean = false,
     /** 1.24: the card to open after a superset's set; null until one was asked for. Not kept when the app is closed. */
     val openRequest: OpenRequest? = null,
+    /** Set ids logged during this view that achieved a new personal record. */
+    val prSetIds: Set<Long> = emptySet(),
 ) {
     val pendingWarning: InputWarning? get() = pending?.warnings?.firstOrNull()
 
@@ -261,7 +277,13 @@ class TodayViewModel(
         val warmUpOver: Set<Long> = emptySet(),
         /** 1.24: see [TodayState.openRequest]. */
         val openRequest: OpenRequest? = null,
+        /** 1.25: right-side halves logged while waiting for the left side, by exercise id (or stand-in id). */
+        val pendingRights: Map<Long, com.powertracker.domain.model.SideLog> = emptyMap(),
+        /** Set ids logged during this view that achieved a new personal record. */
+        val prSetIds: Set<Long> = emptySet(),
     )
+
+    private var sessionStartedMs: Long? = null
 
     private data class Stored(
         val sessionId: Long?,
@@ -359,8 +381,35 @@ class TodayViewModel(
                 // A failed read must not keep the screen empty: the session shows as open, as it did before 1.17.5.
                 null
             }
+            val restoredSummary = finished?.let { f ->
+                val recap = try {
+                    val history = training.history().first()
+                    val session = history.sessions.firstOrNull { it.id == f.sessionId }
+                    if (session != null) {
+                        val priorHistory = history.copy(sessions = history.sessions.filter { it.id != f.sessionId })
+                        com.powertracker.domain.progress.SessionRecapMath.of(
+                            historyBeforeToday = priorHistory,
+                            todaysSets = session.sets,
+                            today = date,
+                            mode = session.mode,
+                        )
+                    } else null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                FinishSummary(
+                    setCount = f.setCount,
+                    exerciseCount = f.exerciseCount,
+                    newNotes = f.newNotes,
+                    skipped = f.skipped,
+                    tonnageKg = recap?.tonnageKg ?: 0.0,
+                    prCount = recap?.prCount ?: 0,
+                )
+            }
             local.update { l ->
-                l.copy(restored = true, summary = l.summary ?: finished?.let { FinishSummary(it.setCount, it.exerciseCount, it.newNotes, it.skipped) })
+                l.copy(restored = true, summary = l.summary ?: restoredSummary)
             }
         }
         // Ask the coach for today's targets when the screen opens and again if the plan changes, or a skip is stored or
@@ -389,6 +438,21 @@ class TodayViewModel(
                     val fresh = Coaching.targetsFor(mode, date.dayOfWeek, history, plan, coach, date, prior, skips)
                         .filter { it.targetKey() !in known }
                         .distinctBy { it.targetKey() }
+                        .map { a ->
+                            val target = a.payload as? AdvicePayload.Target ?: return@map a
+                            val ex = history.exercises[target.exerciseId] ?: return@map a
+                            if (!com.powertracker.ui.components.isAssistedName(ex.name)) return@map a
+                            val lastSets = history.lastTimes(mode, date)[target.exerciseId]?.sets.orEmpty()
+                            val lastWeight = lastSets.minOfOrNull { it.weightKg } ?: return@map a
+                            if (target.weightKg <= lastWeight) return@map a
+                            val plateStep = PlateStack.step(ex.plateCount)
+                            val weightStep = if (coach.changePlates) 1.25 else 2.5
+                            val lowered = com.powertracker.ui.components.AssistedMath.invertTarget(lastWeight, target.weightKg, target.unit, plateStep, weightStep)
+                            a.copy(
+                                reason = a.reason.replace("Time to add weight.", "Time to lower assistance."),
+                                payload = target.copy(weightKg = lowered),
+                            )
+                        }
                     if (fresh.isNotEmpty()) advice.insert(fresh)
                     _coachPasses.update { it + 1 }
                 }
@@ -462,6 +526,9 @@ class TodayViewModel(
                 warmUpOpen = warmUpOpen,
                 warmUp = if (warmUpOpen) WarmUp.sets(exercise, editor.weightKg, plan?.reps ?: editor.reps, d.settings.changePlates) else emptyList(),
                 warmUpDone = l.warmUpDone[exercise.id] ?: l.warmUpDone[standInOf[exercise.id]] ?: emptySet(),
+                singleSidedOffered = com.powertracker.domain.unilateral.SingleSided.offered(exercise),
+                singleSided = com.powertracker.domain.unilateral.SingleSided.active(exercise),
+                pendingRight = l.pendingRights[exercise.id] ?: l.pendingRights[standInOf[exercise.id]],
             )
         }
 
@@ -509,6 +576,7 @@ class TodayViewModel(
             skippedToday = skippedToday,
             plateSaving = l.plateSaves > 0,
             openRequest = l.openRequest,
+            prSetIds = l.prSetIds,
         )
     }
 
@@ -530,7 +598,10 @@ class TodayViewModel(
             try {
                 val now = loaded()
                 // With no session yet, Today is on the side the app is on: the session is stamped with it.
-                if (now.sessionId == null) training.startSession(date, bodyweightKg, readiness, now.mode)
+                if (now.sessionId == null) {
+                    training.startSession(date, bodyweightKg, readiness, now.mode)
+                    sessionStartedMs = elapsedMs()
+                }
             } finally {
                 starting.value = false
             }
@@ -595,7 +666,8 @@ class TodayViewModel(
                 // A stand-in id means a catalogue exercise with no row yet: the row is saved with this set, in one transaction.
                 val setId = training.logSet(sessionId, stored, catalogueName = catalogueEntry(exerciseId)?.name)
                 // The exercise's warm-up is over with its first set, and stays over if the set is deleted (1.23).
-                local.update { it.copy(pending = null, warmUpOver = it.warmUpOver + exerciseId) }
+                val standIns = now.resolved.filterValues { it == exerciseId }.keys
+                local.update { it.copy(pending = null, warmUpOver = it.warmUpOver + exerciseId, pendingRights = it.pendingRights - exerciseId - standIns) }
                 // In a superset (1.24) the domain says what follows this set, from the sets logged with it: after the
                 // first exercise the second's card opens and no rest starts; after the second the rest starts and the
                 // first's card opens. A miss or a grind on the powerlifting side keeps the card, which then asks where
@@ -620,7 +692,34 @@ class TodayViewModel(
                 val mainRest = now.mode == TrainingMode.POWERLIFTING && item?.exercise?.category != Category.ACCESSORY
                 if (step.rest) _events.emit(TodayEvent.SetLogged(isMainOrVariation = mainRest))
                 // The buzz is worked out after the save, beside it: it never holds the set up, and if it fails it ticks.
-                viewModelScope.launch { _events.emit(TodayEvent.SetBuzz(isNewBest(setId, stored, now.mode))) }
+                viewModelScope.launch {
+                    val best = try {
+                        val priorHistory = training.historyWithout(setId)
+                        val ex = priorHistory.exercises[stored.exerciseId]
+                        if (ex != null && com.powertracker.ui.components.isAssistedName(ex.name) && stored.unit == LoadUnit.KG) {
+                            val priorSets = priorHistory.sessions
+                                .filter { it.mode == now.mode && it.date <= date }
+                                .flatMap { it.sets }
+                                .filter { it.exerciseId == stored.exerciseId && it.unit == LoadUnit.KG }
+                            com.powertracker.ui.components.AssistedMath.isNewPr(priorSets, stored)
+                        } else {
+                            ProgressMath.isNewPr(priorHistory, stored, date, now.mode)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
+                    if (best) local.update { it.copy(prSetIds = it.prSetIds + setId) }
+                    val vibrate = try {
+                        settings.settings.first().vibrateOnTaps
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
+                    _events.emit(TodayEvent.SetBuzz(vibrate && best))
+                }
                 // Hold the guard until the new set is on screen, so the button the lifter sees is never stale.
                 withTimeoutOrNull(SHOWN_TIMEOUT_MS) { state.first { s -> s.items.any { i -> i.sets.any { it.id == setId } } } }
                 // Only then is the other card asked for: the screen opens it with the logged set already in its row.
@@ -629,18 +728,6 @@ class TodayViewModel(
                 saving.value = false
             }
         }
-    }
-
-    /**
-     * Whether the set just saved as [setId] is a new best, asked of the history without it, under the rule Progress uses
-     * for its records. False (a tick) when the history cannot be read; not asked at all while nothing would buzz.
-     */
-    private suspend fun isNewBest(setId: Long, set: LoggedSet, mode: TrainingMode): Boolean = try {
-        settings.settings.first().vibrateOnTaps && ProgressMath.isNewPr(training.historyWithout(setId), set, date, mode)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        false
     }
 
     /** Back to the editor without saving the held set. */
@@ -653,6 +740,14 @@ class TodayViewModel(
         viewModelScope.launch {
             val stored = loaded().items.flatMap { it.sets }.firstOrNull { it.id == setId } ?: return@launch
             training.updateSet(setId, stored.set.copy(missPoint = point))
+        }
+    }
+
+    /** Quick-edits weight, reps, and RPE of a logged set in place. */
+    fun updateSet(setId: Long, weightKg: Double, reps: Int, rpe: Double?) {
+        viewModelScope.launch {
+            val stored = loaded().items.flatMap { it.sets }.firstOrNull { it.id == setId } ?: return@launch
+            training.updateSet(setId, stored.set.copy(weightKg = weightKg, reps = reps, rpe = rpe))
         }
     }
 
@@ -691,6 +786,58 @@ class TodayViewModel(
                 local.update { it.copy(plateSaves = (it.plateSaves - 1).coerceAtLeast(0)) }
             }
         }
+    }
+
+    /**
+     * Turns single-sided ("one side at a time") tracking on or off for [exerciseId] (1.25). Resolves a catalogue
+     * exercise first if needed, and clears any half-logged right side when turned off.
+     */
+    fun setSingleSided(exerciseId: Long, value: Boolean) {
+        viewModelScope.launch {
+            val id = try {
+                training.setSingleSided(exerciseId.takeIf { it > 0 }, catalogueEntry(exerciseId)?.name, value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _events.emit(TodayEvent.SaveFailed)
+                return@launch
+            }
+            if (!value) {
+                val standIns = state.value.resolved.filterValues { it == id || it == exerciseId }.keys
+                val dropped = setOf(exerciseId, id) + standIns
+                local.update { it.copy(pendingRights = it.pendingRights - dropped) }
+            }
+        }
+    }
+
+    /**
+     * Logs one half of a single-sided set (1.25).
+     * - First tap (Right side): holds Right in memory and prefills the editor for Left, with haptic tick and NO rest timer.
+     * - Second tap (Left side): combines Right + Left via [SingleSided.combine] and saves as 1 set (which starts the normal rest timer).
+     */
+    fun logSide(planItemId: Long?, exerciseId: Long, side: com.powertracker.domain.model.SideLog, unit: LoadUnit) {
+        if (finishing.value || saving.value) return
+        val now = state.value
+        val item = now.items.firstOrNull { it.exercise.id == exerciseId } ?: return
+        val right = item.pendingRight
+        if (right == null) {
+            local.update {
+                it.copy(
+                    pendingRights = it.pendingRights + (exerciseId to side),
+                    editors = it.editors + (exerciseId to SetEditor(side.weightKg, side.reps, side.rpe ?: item.editor.rpe, unit)),
+                )
+            }
+            viewModelScope.launch { _events.emit(TodayEvent.SetBuzz(isNewBest = false)) }
+        } else {
+            val combined = com.powertracker.domain.unilateral.SingleSided.combine(exerciseId, right, side, unit)
+            logSet(planItemId, exerciseId, combined)
+        }
+    }
+
+    /** Clears a half-logged right side before the left side is logged (1.25). */
+    fun clearPendingRight(exerciseId: Long) {
+        val standIns = state.value.resolved.filterValues { it == exerciseId }.keys
+        local.update { it.copy(pendingRights = it.pendingRights - exerciseId - standIns) }
     }
 
     /** Puts the coach's numbers into the editor and marks the advice applied. */
@@ -845,9 +992,10 @@ class TodayViewModel(
     private suspend fun finish(now: TodayState) {
         if (now.sessionId == null) return
         // The session's own side: its plan and its advice (deloads and easing back in count on both).
+        val history = training.history().first()
         val fresh = Coaching.evaluate(
             now.mode,
-            training.history().first(),
+            history,
             training.plan(now.mode).first(),
             settings.settings.first().coach(),
             date,
@@ -858,7 +1006,26 @@ class TodayViewModel(
         if (fresh.isNotEmpty()) advice.insert(fresh)
         val done = now.items.filter { it.sets.isNotEmpty() }
         val skipped = todaysSkips(training.skips().first(), now.mode).size
-        val summary = FinishSummary(done.sumOf { i -> i.sets.size }, done.size, fresh.size, skipped)
+        val priorHistory = history.copy(sessions = history.sessions.filter { it.id != now.sessionId })
+        val recap = com.powertracker.domain.progress.SessionRecapMath.of(
+            historyBeforeToday = priorHistory,
+            todaysSets = done.flatMap { it.logged },
+            today = date,
+            mode = now.mode,
+        )
+        val durationMin = sessionStartedMs?.let { started ->
+            val mins = ((elapsedMs() - started) / 60_000L).toInt()
+            if (mins in 1..360) mins else null
+        }
+        val summary = FinishSummary(
+            setCount = done.sumOf { i -> i.sets.size },
+            exerciseCount = done.size,
+            newNotes = fresh.size,
+            skipped = skipped,
+            tonnageKg = recap.tonnageKg,
+            prCount = recap.prCount,
+            durationMin = durationMin,
+        )
         // Stored before it is shown, so the summary on screen means the session stays finished when the app is
         // closed and opened. A failed write only costs that: the session is finished on screen all the same.
         try {

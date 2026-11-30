@@ -28,8 +28,12 @@ export {
   JsPr,
   JsRatioRange,
   JsSession,
+  JsSessionRecap,
   JsSet,
+  JsSideBalanceRow,
+  JsSideLog,
   JsSkip,
+  JsSplitSides,
   JsWeeklyPoint,
 } from './generated/powertracker-domain.mjs'
 

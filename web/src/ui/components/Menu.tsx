@@ -98,7 +98,15 @@ export function Menu({ label, items, icon = <MoreVertIcon />, className }: MenuP
       const under = room.top + MENU_MARGIN - box.top
       // Its top first, if it cannot have both (a menu taller than the room is capped to fit, so it can).
       if (under > 0) screen.scrollTop -= under
-      else if (over > 0) screen.scrollTop += over
+      else if (over > 0) {
+        screen.scrollTop += over
+        if (!placement.up && menu.getBoundingClientRect().bottom > room.bottom) {
+          const flipped = { ...placement, up: true }
+          reveal.current = { why: pending.why, placement: flipped }
+          setPlacement(flipped)
+          return
+        }
+      }
     } else {
       menu.scrollIntoView?.({ block: 'nearest' })
     }

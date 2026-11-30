@@ -1,10 +1,12 @@
 package com.powertracker.ui.today
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,6 +95,7 @@ class TodayActions(
     val onConfirmPending: () -> Unit = {},
     val onEditPending: () -> Unit = {},
     val onMissPoint: (setId: Long, MissPoint?) -> Unit = { _, _ -> },
+    val onUpdateSet: ((setId: Long, weightKg: Double, reps: Int, rpe: Double?) -> Unit)? = null,
     val onDeleteSet: (setId: Long) -> Unit = {},
     val onApply: (adviceId: Long) -> Unit = {},
     val onDismiss: (adviceId: Long) -> Unit = {},
@@ -116,6 +119,12 @@ class TodayActions(
      * is what the guide's Today, drawn with `TodayActions()`, gets.
      */
     val onCountPlates: ((exerciseId: Long, PlateCount) -> Unit)? = null,
+    /** Toggles single-sided ("one side at a time") tracking for an exercise (1.25). Null hides the menu item. */
+    val onToggleSingleSided: ((exerciseId: Long, Boolean) -> Unit)? = null,
+    /** Logs one half (Right or Left) of a single-sided set (1.25). */
+    val onLogSide: (TodayItem, failed: Boolean) -> Unit = { _, _ -> },
+    /** Clears a half-logged right side before logging left (1.25). */
+    val onClearPendingRight: (exerciseId: Long) -> Unit = {},
 )
 
 /**
@@ -132,6 +141,7 @@ fun TodayScreen(
     onSetLogged: (isMainOrVariation: Boolean) -> Unit = {},
     restTimer: RestTimerUi? = null,
     onOpenPlan: () -> Unit = {},
+    onOpenExercise: ((Long) -> Unit)? = null,
 ) {
     val viewModel = rememberTodayViewModel(training, advice, settings, today)
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -183,6 +193,7 @@ fun TodayScreen(
             onConfirmPending = { viewModel.state.value.pending?.let { viewModel.logSet(it.planItemId, it.exerciseId, it.set, confirmed = true) } },
             onEditPending = viewModel::dismissWarning,
             onMissPoint = viewModel::setMissPoint,
+            onUpdateSet = viewModel::updateSet,
             onDeleteSet = viewModel::deleteSet,
             onApply = viewModel::applyTarget,
             onDismiss = viewModel::dismissTarget,
@@ -201,9 +212,18 @@ fun TodayScreen(
                 openPlan()
             },
             onCountPlates = viewModel::setPlateCount,
+            onToggleSingleSided = viewModel::setSingleSided,
+            onLogSide = { item, failed ->
+                val weight = item.editor.weightKg
+                if (weight != null) {
+                    val side = com.powertracker.domain.model.SideLog(weight, item.editor.reps, item.editor.rpe, failed)
+                    viewModel.logSide(item.planned?.id, item.exercise.id, side, item.unit)
+                }
+            },
+            onClearPendingRight = viewModel::clearPendingRight,
         )
     }
-    TodayContent(state, actions, restTimer, snackbar)
+    TodayContent(state, actions, restTimer, snackbar, onOpenExercise = onOpenExercise)
 }
 
 /**
@@ -238,6 +258,7 @@ fun TodayContent(
     actions: TodayActions,
     restTimer: RestTimerUi? = null,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    onOpenExercise: ((Long) -> Unit)? = null,
 ) {
     val items = state.items
     val inSession = state.inSession
@@ -245,6 +266,8 @@ fun TodayContent(
     var picking by rememberSaveable { mutableStateOf(false) }
     // The exercise whose reason sheet is open; kept across recreation, so the question is still there.
     var skippingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Swap for today only (1.27): skips the planned exercise with BUSY and adds the chosen substitute to today's session.
+    var swappingId by rememberSaveable { mutableStateOf<Long?>(null) }
     // The exercise whose plate sheet is open (1.17), the unit it was in when the sheet opened and whether it had sets
     // in that unit: a choice applies when tapped, so the live values change under the open sheet, and the note is about
     // the unit the sheet opened in.
@@ -391,6 +414,54 @@ fun TodayContent(
                     }
                 }
                 else -> {
+                    val plannedTotal = items.sumOf { it.targetSets ?: 0 }
+                    val doneSets = items.sumOf { it.sets.size }
+                    if (plannedTotal > 0) {
+                        item(key = "session-progress") {
+                            val pt = com.powertracker.ui.theme.PowertrackerTheme.colors
+                            val complete = doneSets >= plannedTotal
+                            val fraction = (doneSets.toFloat() / plannedTotal).coerceIn(0f, 1f)
+                            androidx.compose.foundation.layout.Column(
+                                Modifier.fillMaxWidth().padding(horizontal = Space.xs),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                androidx.compose.foundation.layout.Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        if (complete) "WORKOUT COMPLETE" else "SESSION PROGRESS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = pt.muted,
+                                    )
+                                    Text(
+                                        "$doneSets / $plannedTotal sets",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            androidx.compose.foundation.shape.CircleShape,
+                                        ),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(fraction)
+                                            .height(5.dp)
+                                            .background(
+                                                if (complete) pt.success else pt.accentText,
+                                                androidx.compose.foundation.shape.CircleShape,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     // The list's items in order, for sliding them only when one is added, removed or moved.
                     val keys: List<Any> = if (motion) items.map { itemKey(it.exercise.id) } + (if (items.isEmpty()) listOf("empty") else emptyList()) + "add" else emptyList()
                     itemsIndexed(items, key = { _, item -> itemKey(item.exercise.id) }) { i, item ->
@@ -400,10 +471,18 @@ fun TodayContent(
                             SlidingSwap(
                                 opened = item === active,
                                 row = { rowModifier ->
+                                    val toggleSingleSided: (() -> Unit)? = if (item.singleSidedOffered && actions.onToggleSingleSided != null) {
+                                        { actions.onToggleSingleSided.invoke(item.exercise.id, !item.singleSided) }
+                                    } else {
+                                        null
+                                    }
                                     ExerciseRow(
                                         item, onClick = { activeId = item.exercise.id }, modifier = rowModifier,
                                         onSkipToday = if (item.canSkip) ({ skippingId = item.exercise.id }) else null,
+                                        onSwapToday = if (item.canSkip) ({ swappingId = item.exercise.id }) else null,
+                                        onOpenHistory = if (onOpenExercise != null && item.exercise.id > 0L) ({ onOpenExercise(item.exercise.id) }) else null,
                                         onCountPlates = countPlates(item),
+                                        onToggleSingleSided = toggleSingleSided,
                                     )
                                 },
                                 card = { content ->
@@ -413,13 +492,22 @@ fun TodayContent(
                                     } else {
                                         NextStep("Finish session", actions.onFinish)
                                     }
+                                    val toggleSingleSided: (() -> Unit)? = if (item.singleSidedOffered && actions.onToggleSingleSided != null) {
+                                        { actions.onToggleSingleSided.invoke(item.exercise.id, !item.singleSided) }
+                                    } else {
+                                        null
+                                    }
                                     ExerciseCard(
                                         item, i + 1, items.size, state.weightStepKg, state.changePlates, next, actions,
                                         bodybuilding = state.mode == TrainingMode.BODYBUILDING,
                                         today = state.date,
                                         slidingContent = content,
                                         onSkipToday = if (item.canSkip) ({ skippingId = item.exercise.id }) else null,
+                                        onSwapToday = if (item.canSkip) ({ swappingId = item.exercise.id }) else null,
+                                        onOpenHistory = if (onOpenExercise != null && item.exercise.id > 0L) ({ onOpenExercise(item.exercise.id) }) else null,
                                         onCountPlates = countPlates(item),
+                                        onToggleSingleSided = toggleSingleSided,
+                                        prSetIds = state.prSetIds,
                                     )
                                 },
                             )
@@ -458,6 +546,42 @@ fun TodayContent(
                 actions.onSkip(skipping.exercise.id, skipping.planned?.id, reason)
             },
             onDismiss = { skippingId = null },
+        )
+    }
+
+    // Swap for today only (1.27): skips the planned exercise with BUSY and adds the picked replacement to today's session.
+    val swapping = swappingId?.let { id -> items.firstOrNull { it.exercise.id == id } }
+    if (swappingId != null && !state.loading && (swapping == null || !swapping.canSkip)) {
+        LaunchedEffect(swappingId) { swappingId = null }
+    }
+    if (swapping != null && swapping.canSkip) {
+        val swapCreateFailures = remember { HeldFailures() }
+        ExercisePickerScreen(
+            title = "Swap ${swapping.exercise.name}",
+            exercises = state.exercises,
+            recentIds = state.recentIds,
+            onPick = { entry ->
+                val name = entry.catalogueName
+                val id = if (name != null) actions.onAddFromCatalogue(name) else entry.exerciseId?.also(actions.onAddExercise)
+                if (id != null && id != swapping.exercise.id) {
+                    haptics.tick()
+                    activeId = id
+                    actions.onSkip(swapping.exercise.id, swapping.planned?.id, com.powertracker.domain.model.SkipReason.BUSY)
+                }
+                swappingId = null
+            },
+            onCreateCustom = { name, category, parent, muscles ->
+                actions.onCreateExercise(name, category, parent, muscles, swapCreateFailures::add) { id ->
+                    if (id != swapping.exercise.id) {
+                        haptics.tick()
+                        activeId = id
+                        actions.onSkip(swapping.exercise.id, swapping.planned?.id, com.powertracker.domain.model.SkipReason.BUSY)
+                    }
+                    swappingId = null
+                }
+            },
+            onDismiss = { swappingId = null },
+            createFailures = swapCreateFailures,
         )
     }
 

@@ -120,19 +120,17 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
       replaces everything on that phone: restore the other phone's file and check the data matches.
 - [ ] **9. Back closes what is open.** On Exercises, open a form guide and go Back (button or edge swipe): the guide
       closes and you are still on Exercises.
-- [ ] **10. This release's own changes.** 1.24, both apps, supersets. On Plan, open the ⋮ of a day's second exercise
-      and tap "Superset with the one above": the two rows are tagged SUPERSET A and SUPERSET B. On that day (or after
-      moving the pair to today), start a session: A's card is open. Log a set: B's card opens and no rest timer
-      starts. Log B's set: the rest timer starts and A's card is open again. Close Grit after an A set and open it:
-      B's card is open. On Plan, "Remove superset" takes the tags off. **The backup changed:** update both phones
-      before moving a backup between them (check 8). **Android app also:** set a barbell lift to 182.5 kg on Today:
-      the plate list beside the bar reads "25 + 25 + 25 + 5 + 1.25", all five plates.
-      **And the three before it, if you have not checked them yet. 1.23.2, the web app in a browser tab:** reload
-      Today before a session and tap an exercise's ⋮ the moment the plan appears: when the "Install Grit" card arrives
-      above it, the menu is still whole on screen. **1.23.1, both apps:** with two sets logged, tap Log set and then
-      Finish as fast as you can: "Session saved" says Sets 3. **1.23, both apps, the warm-up checklist:** on Today,
-      open a barbell lift you have done before, before logging a set: above the weight it says "WARM-UP · NOT LOGGED"
-      with one or two lighter sets to tick; log your first set and the checklist is gone.
+- [ ] **10. This release's own changes.** 1.27, both apps:
+      - **Swap for today:** on Today with a session open, open a planned exercise's ⋮ menu and tap **Swap for today**:
+        pick an alternative and confirm the original is skipped for today (your weekly Plan is untouched) and the
+        replacement opens right away.
+      - **Exercise history from Today:** open any exercise's ⋮ menu on Today and tap **Exercise history** to check its
+        recent sessions, then press Back to return to Today.
+      - **Bodyweight / Dumbbell / Assisted labels:** check that Chest dip / Pull-up shows `BW` (or `BW + 10`) and
+        `"0 = bodyweight, or enter added kg"`, dumbbells show `"Weight per dumbbell (each hand)"`, and Assisted dip /
+        Assisted pull-up shows `"30 assist"` and `"Assistance weight · less is stronger"` (and treats lower assistance
+        as a PR / going up on Progress / lowers assistance when you hit the top of the rep range).
+      - **Backup format unchanged (version 8):** no migration needed.
 
 The full list, feature by feature (210 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a
 release touched a feature and you want that feature's own checks.

@@ -182,10 +182,18 @@ fun ExerciseCard(
     today: LocalDate = systemToday(),
     /** With motion on, Today's modifier for the card's content as it opens and closes ([SlidingSwap]); null otherwise. */
     slidingContent: Modifier? = null,
-    /** Opens the reason sheet; null hides the row menu (an added exercise, or one with sets). */
+    /** Opens the reason sheet; null hides Skip today in the row menu (an added exercise, or one with sets). */
     onSkipToday: (() -> Unit)? = null,
+    /** Opens the exercise picker to swap a planned exercise for today only (1.27). */
+    onSwapToday: (() -> Unit)? = null,
+    /** Opens this exercise's history screen straight from Today (1.27). */
+    onOpenHistory: (() -> Unit)? = null,
     /** Opens the plate sheet (1.17); null leaves Count plates out of the row menu. */
     onCountPlates: (() -> Unit)? = null,
+    /** Toggles single-sided ("one side at a time") tracking (1.25); null leaves it out of the row menu. */
+    onToggleSingleSided: (() -> Unit)? = null,
+    /** Set ids logged during this view that achieved a new personal record. */
+    prSetIds: Set<Long> = emptySet(),
 ) {
     val id = item.exercise.id
     var extraSet by rememberSaveable(id) { mutableStateOf(false) }
@@ -193,31 +201,86 @@ fun ExerciseCard(
 
     PtCard(modifier, spacing = Space.s) {
         if (slidingContent == null) {
-            CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onCountPlates) { selected = it }
+            CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, onToggleSingleSided, prSetIds) { selected = it }
         } else {
             Column(slidingContent, verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onCountPlates) { selected = it }
+                CardContent(item, position, count, weightStepKg, changePlates, next, actions, bodybuilding, today, extraSet, { extraSet = true }, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, onToggleSingleSided, prSetIds) { selected = it }
             }
         }
     }
 
     selected?.let { (number, stored) ->
+        val canQuickEdit = actions.onUpdateSet != null && stored.set.splitSides == null
+        var editWeight by remember(stored.id) { mutableStateOf(formatKg(stored.set.weightKg)) }
+        var editReps by remember(stored.id) { mutableStateOf(stored.set.reps.toString()) }
+        var editRpe by remember(stored.id) { mutableStateOf(stored.set.rpe?.let(::formatRpe).orEmpty()) }
+        val parsedWeight = editWeight.replace(',', '.').toDoubleOrNull()
+        val parsedReps = editReps.toIntOrNull()
+        val parsedRpe = if (editRpe.isBlank()) null else editRpe.replace(',', '.').toDoubleOrNull()
+        val weightValid = parsedWeight != null && (if (stored.set.unit == LoadUnit.PLATES) PlateStack.check(parsedWeight, com.powertracker.domain.model.PlateCount.HALF) == PlateCheck.OK else parsedWeight in 0.0..MAX_KG)
+        val repsValid = parsedReps != null && parsedReps in 1..MAX_REPS
+        val rpeValid = editRpe.isBlank() || (parsedRpe != null && parsedRpe in MIN_RPE..MAX_RPE)
+        val changed = parsedWeight != stored.set.weightKg || parsedReps != stored.set.reps || parsedRpe != stored.set.rpe
+        val canSave = canQuickEdit && weightValid && repsValid && rpeValid && changed
+
         AlertDialog(
             onDismissRequest = { selected = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier.padding(horizontal = 16.dp),
             title = { Text("Set $number") },
             // Each set in its own unit, whatever the exercise's setting is now.
-            text = { Text(doseText(stored.set.weightKg, stored.set.reps, stored.set.rpe, stored.set.unit) + if (stored.set.failed) " · failed" else "", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    val split = stored.set.splitSides?.let { "\n" + com.powertracker.domain.unilateral.SingleSided.summaryText(it, stored.set.unit) }.orEmpty()
+                    Text(doseText(stored.set.weightKg, stored.set.reps, stored.set.rpe, stored.set.unit) + (if (stored.set.failed) " · failed" else "") + split, style = MaterialTheme.typography.headlineSmall)
+                    if (canQuickEdit) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = editWeight,
+                                onValueChange = { editWeight = it },
+                                label = { Text(if (stored.set.unit == LoadUnit.PLATES) "Plate" else "kg") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.2f),
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = editReps,
+                                onValueChange = { editReps = it },
+                                label = { Text("Reps") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = editRpe,
+                                onValueChange = { editRpe = it },
+                                label = { Text("RPE") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            },
             confirmButton = {
-                val deleteSource = remember { MutableInteractionSource() }
-                TextButton(
-                    onClick = {
-                        actions.onDeleteSet(stored.id)
-                        selected = null
-                    },
-                    modifier = Modifier.pressScale(deleteSource),
-                    colors = ButtonDefaults.textButtonColors(contentColor = PowertrackerTheme.colors.danger),
-                    interactionSource = deleteSource,
-                ) { Text("Delete set", style = MaterialTheme.typography.labelLarge) }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    if (canSave) {
+                        TextButton(
+                            onClick = {
+                                actions.onUpdateSet(stored.id, parsedWeight, parsedReps, parsedRpe)
+                                selected = null
+                            },
+                        ) { Text("Save", style = MaterialTheme.typography.labelLarge) }
+                    }
+                    val deleteSource = remember { MutableInteractionSource() }
+                    TextButton(
+                        onClick = {
+                            actions.onDeleteSet(stored.id)
+                            selected = null
+                        },
+                        modifier = Modifier.pressScale(deleteSource),
+                        colors = ButtonDefaults.textButtonColors(contentColor = PowertrackerTheme.colors.danger),
+                        interactionSource = deleteSource,
+                    ) { Text("Delete set", style = MaterialTheme.typography.labelLarge) }
+                }
             },
             dismissButton = { QuietButton("Keep", { selected = null }) },
         )
@@ -239,10 +302,16 @@ private fun ColumnScope.CardContent(
     extraSet: Boolean,
     onAddSet: () -> Unit,
     onSkipToday: (() -> Unit)?,
+    onSwapToday: (() -> Unit)?,
+    onOpenHistory: (() -> Unit)?,
     onCountPlates: (() -> Unit)?,
+    onToggleSingleSided: (() -> Unit)?,
+    prSetIds: Set<Long>,
     onSelect: (Pair<Int, StoredSet>) -> Unit,
 ) {
     val id = item.exercise.id
+    val loadStyle = com.powertracker.ui.components.loadStyleOf(item.exercise)
+    val hint = com.powertracker.ui.components.loadHint(loadStyle, item.unit)
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints {
         // PtCard's own padding, Space.l on each side, is part of the card's width.
@@ -271,7 +340,7 @@ private fun ColumnScope.CardContent(
                     else -> Pill("Set ${item.sets.size + 1}")
                 }
             }
-            GuideAndMenu(item.exercise.name, onSkipToday, onCountPlates, stacked)
+            GuideAndMenu(item.exercise.name, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
         }
     }
 
@@ -306,9 +375,13 @@ private fun ColumnScope.CardContent(
                         rpe = set.rpe,
                         state = if (set.failed) SetState.FAILED else SetState.DONE,
                         isTopSet = i == top,
+                        isPr = stored.id in prSetIds,
+                        celebratePr = stored.id in prSetIds,
                         onClick = { onSelect(i + 1 to stored) },
                         drawIn = drawIn,
                         unit = set.unit,
+                        splitSides = set.splitSides,
+                        loadStyle = loadStyle,
                     )
                     if (!bodybuilding && (set.failed || (set.rpe ?: 0.0) >= GRIND_RPE)) {
                         MissRow(i + 1, set, item.exercise.mainLift) { actions.onMissPoint(stored.id, it) }
@@ -342,6 +415,9 @@ private fun ColumnScope.CardContent(
         // The entry, or once the sets are done, the way on: one slides closed as the other slides open.
         SlidingBlock(entering, spacing = Space.s) {
             SoftDivider()
+            if (hint != null) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = PowertrackerTheme.colors.muted)
+            }
             Editor(item, weightStepKg, changePlates, actions)
         }
         SlidingBlock(!entering, spacing = Space.s) {
@@ -459,7 +535,10 @@ private fun Editor(item: TodayItem, weightStepKg: Double, changePlates: Boolean,
         if (refused != null) focus.getValue(refused).requestFocus()
         drafts = settled.drafts
         if (settled.editor != e) actions.onEdit(id, settled.editor)
-        if (refused == null && settled.editor.weightKg != null) actions.onLogSet(item.copy(editor = settled.editor), failed)
+        if (refused == null && settled.editor.weightKg != null) {
+            val updated = item.copy(editor = settled.editor)
+            if (item.singleSided) actions.onLogSide(updated, failed) else actions.onLogSet(updated, failed)
+        }
     }
 
     fun entry(kind: EntryKind, label: String, keyboard: KeyboardType, placeholder: String? = null) = StepperEntry(
@@ -481,6 +560,34 @@ private fun Editor(item: TodayItem, weightStepKg: Double, changePlates: Boolean,
         else -> WarmUp.sets(item.exercise, weight, item.planned?.reps ?: typed.reps, changePlates)
     }
     if (warmUp.isNotEmpty()) WarmUpBlock(warmUp, item.warmUpDone) { set, done -> actions.onTickWarmUp(id, set, done) }
+
+    if (item.singleSided) {
+        val right = item.pendingRight
+        Row(
+            Modifier.fillMaxWidth().testTag("single-sided-banner"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            if (right == null) {
+                Pill("Right side", tone = Tone.ACCENT)
+                Text(
+                    "Set ${item.sets.size + 1} · Right first, then Left",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Pill("Left side", tone = Tone.ACCENT)
+                Text(
+                    "Right: ${doseText(right.weightKg, right.reps, right.rpe, item.unit)}${if (right.failed) " · missed" else ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietButton("Clear", { actions.onClearPendingRight(id) })
+            }
+        }
+    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
         if (weightKind == EntryKind.KG) {
@@ -557,9 +664,14 @@ private fun Editor(item: TodayItem, weightStepKg: Double, changePlates: Boolean,
         )
     }
 
+    val logLabel = when {
+        !item.singleSided -> "Log set ${item.sets.size + 1}"
+        item.pendingRight == null -> "Log right side"
+        else -> "Log left side"
+    }
     LogRow(
         missed = { SecondaryButton("Missed", { log(true) }, enabled = weight != null, icon = Icons.Filled.Close) },
-        log = { PrimaryButton("Log set ${item.sets.size + 1}", { log(false) }, Modifier.tapAnchor(TapAnchor.LOG_SET), enabled = weight != null, icon = Icons.Filled.Check) },
+        log = { PrimaryButton(logLabel, { log(false) }, Modifier.tapAnchor(TapAnchor.LOG_SET), enabled = weight != null, icon = Icons.Filled.Check) },
     )
 }
 
@@ -608,26 +720,44 @@ internal val ROW_STACK_WIDTH = 260.dp
 internal fun stacksActions(width: Dp, fontScale: Float): Boolean = width / fontScale < ROW_STACK_WIDTH
 
 /**
- * The guide button (ⓘ) and, with [onSkipToday] or [onCountPlates], the row menu (⋮): side by side, or [stacked] one
- * above the other.
+ * The guide button (ⓘ) and, with [onSkipToday], [onCountPlates] or [onToggleSingleSided], the row menu (⋮): side by
+ * side, or [stacked] one above the other.
  */
 @Composable
-private fun GuideAndMenu(name: String, onSkipToday: (() -> Unit)?, onCountPlates: (() -> Unit)?, stacked: Boolean) {
-    val menu = onSkipToday != null || onCountPlates != null
+private fun GuideAndMenu(
+    name: String,
+    onSkipToday: (() -> Unit)?,
+    onSwapToday: (() -> Unit)?,
+    onOpenHistory: (() -> Unit)?,
+    onCountPlates: (() -> Unit)?,
+    singleSided: Boolean,
+    onToggleSingleSided: (() -> Unit)?,
+    stacked: Boolean,
+) {
+    val menu = onSkipToday != null || onSwapToday != null || onOpenHistory != null || onCountPlates != null || onToggleSingleSided != null
     if (stacked && menu) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             InfoButton(name)
-            SkipMenuButton(name, onSkipToday, onCountPlates = onCountPlates)
+            SkipMenuButton(name, onSkipToday, onSwapToday = onSwapToday, onOpenHistory = onOpenHistory, onCountPlates = onCountPlates, singleSided = singleSided, onToggleSingleSided = onToggleSingleSided)
         }
     } else {
         InfoButton(name)
-        if (menu) SkipMenuButton(name, onSkipToday, onCountPlates = onCountPlates)
+        if (menu) SkipMenuButton(name, onSkipToday, onSwapToday = onSwapToday, onOpenHistory = onOpenHistory, onCountPlates = onCountPlates, singleSided = singleSided, onToggleSingleSided = onToggleSingleSided)
     }
 }
 
 /** Another exercise in today's session, folded to one line. Tap to log it. */
 @Composable
-fun ExerciseRow(item: TodayItem, onClick: () -> Unit, modifier: Modifier = Modifier, onSkipToday: (() -> Unit)? = null, onCountPlates: (() -> Unit)? = null) {
+fun ExerciseRow(
+    item: TodayItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSkipToday: (() -> Unit)? = null,
+    onSwapToday: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
+    onCountPlates: (() -> Unit)? = null,
+    onToggleSingleSided: (() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
     val padding = Space.l
@@ -665,7 +795,7 @@ fun ExerciseRow(item: TodayItem, onClick: () -> Unit, modifier: Modifier = Modif
                     }
                 }
             }
-            GuideAndMenu(item.exercise.name, onSkipToday, onCountPlates, stacked)
+            GuideAndMenu(item.exercise.name, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
         }
     } }
 }

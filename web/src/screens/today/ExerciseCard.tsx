@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
-import { grit, todayIso } from '../../domain'
-import { setUnit, type LoadUnit, type TrainingMode } from '../../db/schema'
+import { grit, JsSideLog, todayIso } from '../../domain'
+import { splitSidesToJs } from '../../db/mapping'
+import { setUnit, type LoadUnit, type Side, type SideLogRow, type TrainingMode } from '../../db/schema'
 import { GRIND_RPE, type MissPoint, type PlannedItem, type SetEditor, type StoredSet, type Suggestion, type SupersetHalf, type Target, type TodayActions, type TodayItem } from '../../state/useToday'
 import { PrimaryButton, QuietButton, SecondaryButton } from '../../ui/components/Button'
 import { Card } from '../../ui/components/Card'
@@ -10,6 +11,7 @@ import { cx, formatKg, formatLoad, formatRpe } from '../../ui/components/format'
 import { ArrowForwardIcon, BoltIcon, CheckIcon, CloseIcon } from '../../ui/components/icons'
 import { Eyebrow } from '../../ui/components/NumberDisplay'
 import { NumberField } from '../../ui/components/NumberField'
+import { loadHint, loadStyleOf } from '../../ui/components/loadStyle'
 import { Pill } from '../../ui/components/Pill'
 import { PlateStrip, PlateStripNote } from '../../ui/components/PlateStrip'
 import { SegmentedChoice } from '../../ui/components/SegmentedChoice'
@@ -103,18 +105,37 @@ export type ExerciseCardProps = {
   today?: string
   /** Opens the reason sheet (1.13); left out, Skip today is not in the row menu (an added exercise, or one with sets). */
   onSkipToday?: () => void
+  /** Opens the exercise picker to swap a planned exercise for today only (1.27). */
+  onSwapToday?: () => void
+  /** Opens this exercise's history screen straight from Today (1.27). */
+  onOpenHistory?: () => void
   /** Opens the plate sheet (1.17); left out, Count plates is not in the row menu. With neither, there is no menu. */
   onCountPlates?: () => void
+  /** Toggles single-sided ("one side at a time") tracking in the row menu. */
+  onToggleSingleSided?: () => void
+  /** Set ids logged during this view that achieved a new PR (triggers PR badge + molten shimmer). */
+  prSetIds?: readonly number[]
 }
 
 /** A superset's tag on Today, as on the Plan tab (1.24): "Superset A" on the first exercise, "Superset B" on the one done straight after it. */
 export const supersetTag = (half: SupersetHalf): string => (half === 'FIRST' ? 'Superset A' : 'Superset B')
 
 /** The exercise being logged: coach chip, sets so far, steppers, plates and the one big button. */
-export function ExerciseCard({ item, position, count, weightStepKg, changePlates, next, actions, side = 'POWERLIFTING', today = todayIso(), onSkipToday, onCountPlates }: ExerciseCardProps) {
+export function ExerciseCard({ item, position, count, weightStepKg, changePlates, next, actions, side = 'POWERLIFTING', today = todayIso(), onSkipToday, onSwapToday, onOpenHistory, onCountPlates, onToggleSingleSided, prSetIds }: ExerciseCardProps) {
   const id = item.exercise.id
+  const style = loadStyleOf(item.exercise.name, item.exercise.isBuiltIn)
+  const hint = loadHint(style, setUnit(item))
   const [extraSet, setExtraSet] = useState(false)
   const [selected, setSelected] = useState<{ number: number; set: StoredSet } | null>(null)
+  const [editWeight, setEditWeight] = useState('')
+  const [editReps, setEditReps] = useState('')
+  const [editRpe, setEditRpe] = useState('')
+  const openSetDialog = (number: number, set: StoredSet) => {
+    setEditWeight(String(set.weightKg))
+    setEditReps(String(set.reps))
+    setEditRpe(set.rpe != null ? String(set.rpe) : '')
+    setSelected({ number, set })
+  }
   const powerlifting = side === 'POWERLIFTING'
   const top = powerlifting ? topSetIndex(item.sets, setUnit(item)) : null
   const nextNumber = item.sets.length + 1
@@ -156,7 +177,7 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
         {/* Together, at the right: when the head wraps they go to the next line as one, never the ⋮ alone at the left (1.17.1). */}
         <span className="today-card-actions">
           <InfoButton name={item.exercise.name} />
-          <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onCountPlates={onCountPlates} />
+          <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onSwapToday={onSwapToday} onOpenHistory={onOpenHistory} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
         </span>
       </div>
 
@@ -172,22 +193,29 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
 
       {item.sets.length > 0 && (
         <div>
-          {item.sets.map((set, i) => (
-            <div key={set.id} {...slideName(`set-${set.id}`)}>
-              <SetRow
-                index={i + 1}
-                weightKg={set.weightKg}
-                reps={set.reps}
-                rpe={set.rpe}
-                state={set.failed ? 'failed' : 'done'}
-                isTopSet={i === top}
-                onClick={() => setSelected({ number: i + 1, set })}
-                // Each set in its own unit, whatever the exercise's setting is now.
-                unit={set.unit}
-              />
-              {powerlifting && (set.failed || (set.rpe ?? 0) >= GRIND_RPE) && <MissRow number={i + 1} set={set} lift={grit.mainLiftOf(item.exercise) ?? null} onSelect={(point) => void actions.setMissPoint(set.id, point)} />}
-            </div>
-          ))}
+          {item.sets.map((set, i) => {
+            const isPr = prSetIds?.includes(set.id) === true
+            return (
+              <div key={set.id} {...slideName(`set-${set.id}`)}>
+                <SetRow
+                  index={i + 1}
+                  weightKg={set.weightKg}
+                  reps={set.reps}
+                  rpe={set.rpe}
+                  state={set.failed ? 'failed' : 'done'}
+                  isTopSet={i === top}
+                  isPr={isPr}
+                  celebratePr={isPr}
+                  onClick={() => openSetDialog(i + 1, set)}
+                  // Each set in its own unit, whatever the exercise's setting is now.
+                  unit={set.unit}
+                  loadStyle={style}
+                  splitText={set.splitSides ? grit.singleSidedSummary(splitSidesToJs(set.splitSides), setUnit(set)) : undefined}
+                />
+                {powerlifting && (set.failed || (set.rpe ?? 0) >= GRIND_RPE) && <MissRow number={i + 1} set={set} lift={grit.mainLiftOf(item.exercise) ?? null} onSelect={(point) => void actions.setMissPoint(set.id, point)} />}
+              </div>
+            )
+          })}
         </div>
       )}
 
@@ -203,6 +231,7 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
       {entering ? (
         <>
           <hr className="today-hairline" />
+          {hint && <p className="today-muted body-small">{hint}</p>}
           {/* A change of weight field (kg, whole plates, half steps) starts the editor afresh: nothing typed in one is read as the other. */}
           <Editor key={weightKind(setUnit(item), item.plateCount ?? 'OFF')} item={item} weightStepKg={weightStepKg} changePlates={changePlates} actions={actions} />
         </>
@@ -215,28 +244,95 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
         </>
       )}
 
-      {selected && (
-        <Dialog
-          open
-          title={`Set ${selected.number}`}
-          onDismiss={() => setSelected(null)}
-          actions={
-            <>
-              <QuietButton text="Keep" onClick={() => setSelected(null)} />
-              <QuietButton
-                className="today-danger"
-                text="Delete set"
-                onClick={() => {
-                  void actions.deleteSet(selected.set.id)
-                  setSelected(null)
-                }}
-              />
-            </>
-          }
-        >
-          <p className="today-dose headline-small">{doseText(selected.set.weightKg, selected.set.reps, selected.set.rpe, setUnit(selected.set)) + (selected.set.failed ? ' · failed' : '')}</p>
-        </Dialog>
-      )}
+      {selected && (() => {
+        const canQuickEdit = actions.updateSet != null && selected.set.splitSides == null
+        const parsedWeight = Number(editWeight.replace(',', '.'))
+        const parsedReps = Number(editReps)
+        const parsedRpe = editRpe.trim() === '' ? null : Number(editRpe.replace(',', '.'))
+        const unit = setUnit(selected.set)
+        const weightValid =
+          Number.isFinite(parsedWeight) &&
+          (unit === 'PLATES' ? grit.plateCheck(parsedWeight, 'HALF') === 'OK' : parsedWeight >= 0 && parsedWeight <= MAX_KG)
+        const repsValid = Number.isInteger(parsedReps) && parsedReps >= 1 && parsedReps <= MAX_REPS
+        const rpeValid = parsedRpe == null || (Number.isFinite(parsedRpe) && parsedRpe >= MIN_RPE && parsedRpe <= MAX_RPE)
+        const changed =
+          parsedWeight !== selected.set.weightKg || parsedReps !== selected.set.reps || parsedRpe !== selected.set.rpe
+        const canSave = canQuickEdit && weightValid && repsValid && rpeValid && changed
+        return (
+          <Dialog
+            open
+            title={`Set ${selected.number}`}
+            onDismiss={() => setSelected(null)}
+            actions={
+              <>
+                <QuietButton
+                  className="today-danger"
+                  text="Delete set"
+                  onClick={() => {
+                    void actions.deleteSet(selected.set.id)
+                    setSelected(null)
+                  }}
+                />
+                <QuietButton text="Keep" onClick={() => setSelected(null)} />
+                {canSave && (
+                  <PrimaryButton
+                    text="Save"
+                    onClick={() => {
+                      void actions.updateSet!(selected.set.id, { weightKg: parsedWeight, reps: parsedReps, rpe: parsedRpe })
+                      setSelected(null)
+                    }}
+                  />
+                )}
+              </>
+            }
+          >
+            <p className="today-dose headline-small">{doseText(selected.set.weightKg, selected.set.reps, selected.set.rpe, unit) + (selected.set.failed ? ' · failed' : '')}</p>
+            {selected.set.splitSides && (
+              <p className="body-medium" style={{ color: 'var(--text-secondary)', marginTop: 6 }}>
+                {`Right: ${doseText(selected.set.splitSides.right.weightKg, selected.set.splitSides.right.reps, selected.set.splitSides.right.rpe, unit)}${selected.set.splitSides.right.failed ? ' (missed)' : ''} · Left: ${doseText(selected.set.splitSides.left.weightKg, selected.set.splitSides.left.reps, selected.set.splitSides.left.rpe, unit)}${selected.set.splitSides.left.failed ? ' (missed)' : ''}`}
+              </p>
+            )}
+            {canQuickEdit && (
+              <div className="today-quick-edit">
+                <label className="today-quick-field">
+                  <span className="label-small">{unit === 'PLATES' ? 'Plate' : 'Weight (kg)'}</span>
+                  <input
+                    className="today-quick-input body-large"
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={unit === 'PLATES' ? 'Edit plate' : 'Edit weight'}
+                    value={editWeight}
+                    onChange={(e) => setEditWeight(e.target.value)}
+                  />
+                </label>
+                <label className="today-quick-field">
+                  <span className="label-small">Reps</span>
+                  <input
+                    className="today-quick-input body-large"
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Edit reps"
+                    value={editReps}
+                    onChange={(e) => setEditReps(e.target.value)}
+                  />
+                </label>
+                <label className="today-quick-field">
+                  <span className="label-small">RPE</span>
+                  <input
+                    className="today-quick-input body-large"
+                    type="text"
+                    inputMode="decimal"
+                    aria-label="Edit RPE"
+                    placeholder="—"
+                    value={editRpe}
+                    onChange={(e) => setEditRpe(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+          </Dialog>
+        )
+      })()}
     </Card>
   )
 }
@@ -299,6 +395,11 @@ function Editor({ item, weightStepKg, changePlates, actions }: { item: TodayItem
   const e = item.editor
   const [drafts, setDrafts] = useState<Drafts>({})
   const [focused, setFocused] = useState<EntryKind | null>(null)
+  const [startSide, setStartSide] = useState<Side>('RIGHT')
+  const [firstSide, setFirstSide] = useState<{ side: Side; log: SideLogRow } | null>(null)
+  const singleSided = item.singleSided === true
+  const activeSide: Side = firstSide != null ? (firstSide.side === 'RIGHT' ? 'LEFT' : 'RIGHT') : startSide
+  const sideLabel = (s: Side) => (s === 'RIGHT' ? 'Right' : 'Left')
   const isBarbellLift = item.exercise.category !== 'ACCESSORY'
   // The weight is typed as kg or as a plate number (1.17); each card settles only its own three kinds.
   const unit = setUnit(item)
@@ -317,6 +418,9 @@ function Editor({ item, weightStepKg, changePlates, actions }: { item: TodayItem
   if ((Object.keys(drafts) as EntryKind[]).some((kind) => drafts[kind] != null && (!kinds.includes(kind) || shown(kind) == null))) {
     setDrafts(Object.fromEntries(kinds.map((kind) => [kind, shown(kind)])))
   }
+  // If single-sided mode was turned off mid-set, clear any pending first-side log.
+  if (!singleSided && firstSide != null) setFirstSide(null)
+
   // The editor as it will be once the typing is committed: the plates and the buttons follow the typing.
   const typed = settle(e, drafts, kinds).editor
   const weight = typed.weightKg
@@ -353,8 +457,33 @@ function Editor({ item, weightStepKg, changePlates, actions }: { item: TodayItem
     if (!sameEditor(settled.editor, e)) actions.edit(id, settled.editor)
     if (refused >= 0) return
     const now = settled.editor
+    if (now.weightKg == null) return
+    if (singleSided) {
+      const half: SideLogRow = { weightKg: now.weightKg, reps: now.reps, rpe: now.rpe, failed }
+      if (firstSide == null) {
+        // First side logged: hold it here, start no rest timer, and keep the steppers pre-filled for the other side.
+        setFirstSide({ side: activeSide, log: half })
+        return
+      }
+      const right = firstSide.side === 'RIGHT' ? firstSide.log : half
+      const left = firstSide.side === 'LEFT' ? firstSide.log : half
+      const weaker = grit.singleSidedWeaker(
+        new JsSideLog(right.weightKg, right.reps, right.rpe, right.failed),
+        new JsSideLog(left.weightKg, left.reps, left.rpe, left.failed),
+      )
+      setFirstSide(null)
+      void actions.logSet(id, {
+        weightKg: weaker.weightKg,
+        reps: weaker.reps,
+        rpe: weaker.rpe ?? null,
+        failed: weaker.failed,
+        ...(unit === 'PLATES' ? { unit } : {}),
+        splitSides: { right, left },
+      })
+      return
+    }
     // The set carries the unit of the field it was typed in; kg writes no unit key.
-    if (now.weightKg != null) void actions.logSet(id, { weightKg: now.weightKg, reps: now.reps, rpe: now.rpe, failed, ...(unit === 'PLATES' ? { unit } : {}) })
+    void actions.logSet(id, { weightKg: now.weightKg, reps: now.reps, rpe: now.rpe, failed, ...(unit === 'PLATES' ? { unit } : {}) })
   }
 
   const field = (kind: EntryKind, label: string, valueText: string, inputMode: 'decimal' | 'numeric', unitText?: string, placeholder = unitText) => (
@@ -371,10 +500,40 @@ function Editor({ item, weightStepKg, changePlates, actions }: { item: TodayItem
     />
   )
   const weightText = e.weightKg != null ? formatKg(e.weightKg) : ''
+  const logLabel = singleSided
+    ? firstSide == null
+      ? `Log ${sideLabel(activeSide)} (1/2)`
+      : `Log ${sideLabel(activeSide)} · Set ${item.sets.length + 1}`
+    : `Log set ${item.sets.length + 1}`
 
   return (
     <>
       <WarmUp sets={warmUp} done={item.warmUpDone} onTick={(key, done) => actions.tickWarmUp(id, key, done)} />
+      {singleSided && (
+        <div className="today-side-bar" data-testid="single-sided-bar">
+          {firstSide == null ? (
+            <>
+              <span className="eyebrow">One side at a time</span>
+              <SegmentedChoice
+                label="Side to log first"
+                options={['Right', 'Left']}
+                selectedIndex={startSide === 'RIGHT' ? 0 : 1}
+                onSelect={(i) => setStartSide(i === 0 ? 'RIGHT' : 'LEFT')}
+              />
+            </>
+          ) : (
+            <div className="today-side-pending" data-testid="single-sided-pending">
+              <div className="today-side-pending-text">
+                <span className="eyebrow">{`${sideLabel(firstSide.side)} done · now log ${sideLabel(activeSide)}`}</span>
+                <span className="body-medium">
+                  {doseText(firstSide.log.weightKg, firstSide.log.reps, firstSide.log.rpe, unit) + (firstSide.log.failed ? ' · missed' : '')}
+                </span>
+              </div>
+              <QuietButton text="Undo" onClick={() => setFirstSide(null)} />
+            </div>
+          )}
+        </div>
+      )}
       <div className="today-steppers" ref={fields}>
         {weightField === 'kg' ? (
           <StepperField
@@ -438,17 +597,33 @@ function Editor({ item, weightStepKg, changePlates, actions }: { item: TodayItem
 
       <div className="today-log">
         <SecondaryButton text="Missed" onClick={() => log(true)} enabled={weight != null} icon={<CloseIcon />} />
-        <PrimaryButton className="today-grow" text={`Log set ${item.sets.length + 1}`} onClick={() => log(false)} enabled={weight != null} icon={<CheckIcon />} />
+        <PrimaryButton className="today-grow" text={logLabel} onClick={() => log(false)} enabled={weight != null} icon={<CheckIcon />} />
       </div>
     </>
   )
 }
 
 /**
- * Another exercise in today's session, folded to one line. Tap to log it. `onSkipToday` (1.13) and `onCountPlates` (1.17)
- * put their items in the row menu; with neither there is none.
+ * Another exercise in today's session, folded to one line. Tap to log it. `onSkipToday` (1.13), `onCountPlates` (1.17)
+ * and `onToggleSingleSided` put their items in the row menu; with none there is no menu.
  */
-export function ExerciseRow({ item, onClick, onSkipToday, onCountPlates }: { item: TodayItem; onClick: () => void; onSkipToday?: () => void; onCountPlates?: () => void }) {
+export function ExerciseRow({
+  item,
+  onClick,
+  onSkipToday,
+  onSwapToday,
+  onOpenHistory,
+  onCountPlates,
+  onToggleSingleSided,
+}: {
+  item: TodayItem
+  onClick: () => void
+  onSkipToday?: () => void
+  onSwapToday?: () => void
+  onOpenHistory?: () => void
+  onCountPlates?: () => void
+  onToggleSingleSided?: () => void
+}) {
   return (
     <Card contentPadding={0} className="today-row-card">
       <button type="button" className="today-row" onClick={onClick}>
@@ -467,6 +642,7 @@ export function ExerciseRow({ item, onClick, onSkipToday, onCountPlates }: { ite
           <span className="today-pair-second today-pair-row">
             {item.planned && <span className="today-row-plan headline-small">{planText(item.planned)}</span>}
             {item.superset && <Pill text={supersetTag(item.superset.half)} />}
+            {item.singleSided && <Pill text="One side" />}
             {item.isComplete ? (
               <Pill text="Done" tone="success" icon={<CheckIcon />} />
             ) : item.sets.length > 0 && item.targetSets != null ? (
@@ -481,7 +657,7 @@ export function ExerciseRow({ item, onClick, onSkipToday, onCountPlates }: { ite
           so that a long word of the name still has its room (1.13). */}
       <span className="today-row-actions">
         <InfoButton name={item.exercise.name} />
-        <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onCountPlates={onCountPlates} />
+        <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onSwapToday={onSwapToday} onOpenHistory={onOpenHistory} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
       </span>
     </Card>
   )

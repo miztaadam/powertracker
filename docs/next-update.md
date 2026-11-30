@@ -2217,3 +2217,53 @@ What would give real room, each needing the owner's say because it changes what 
 3. **Change the limit**, to one agreed for a real phone.
 
 Nothing here says what a real phone does: no phone was available.
+
+## 1.25 (2026-11-28, branch `feat/mode-switch-redesign`): forged iron hammer & pump animations + single-sided ("one side at a time") sets, both apps
+- **Mode-switch animations (Android + Web):** upgraded Powerlifting's Hammer Drop (forged iron hammer, molten rune glow, shockwave & cracks) and Bodybuilding's Pump (lub-dub double-beat heartbeats & surge glow), keeping the original sound files (`grit_hammer_drop`, `grit_pump`) and exact impact/beat/vibration timings untouched.
+- **Single-sided ("One side at a time") set tracking (domain + Android + Web):**
+  - Offered in the ⋮ menu on unilateral-capable machines, cables, dumbbells, kettlebells, and custom accessories, and remembered per exercise.
+  - Logs Right side first (no rest timer), then Left side (saves as 1 set with both halves in `splitSides` and starts the normal rest timer).
+  - Primary set fields (`weightKg`, `reps`, `rpe`, `failed`) store the weaker side via `SingleSided.weaker`, so Coach and Progress only bump weight once both sides hit the target.
+  - Set rows display the compact `R … · L …` breakdown under the main line.
+- **Database & Backup version 8 (both apps):** Room `MIGRATION_7_8` (`exercise.singleSided`, `logged_set.splitSides`), Dexie schema v8, and Backup format v8 (omitting `singleSided` when false and `splitSides` when absent; v7 files restore cleanly; v7 readers reject v8 as too new).
+- **Owner previewed on iPhone** via Vercel preview branch and approved ("works great, lets do it").
+
+## 1.26 (2026-11-28, branch `feat/polish-and-insights`): UI polish & training insights, both apps
+- **Today UI & feel (Android + Web):**
+  - **PR celebration moment:** logging a new PR sweeps a molten-gold shimmer across the set row and pops a **PR** badge (including on iPhone where `navigator.vibrate` is unavailable).
+  - **Rest timer final-10s & ready pulse:** subtle breathing glow during the last 10 seconds ("Almost up") and green ready pulse at `0:00` ("Ready").
+  - **Workout progress strip:** slim progress bar above Today's exercises showing `done / planned sets`, turning green on completion.
+  - **Quick-edit a logged set:** tapping a logged set opens weight/plate, reps, and RPE inputs with a **Save** button alongside Keep and Delete set.
+  - **Upgraded plate visual:** metallic sleeve sheen, machined top-edge plate highlights, micro weight labels (`25`/`20`/`15`/`10`), and slide-on animation.
+- **Coach & Progress insights (domain + Android + Web):**
+  - **Left vs. Right side balance (`SideBalance`):** compares average left/right rep gaps across the last 3 sessions per single-sided exercise and renders a **Side balance (L / R)** card on both Bodybuilding and Powerlifting Progress.
+  - **Weekly muscle-group volume heat map:** color-coded weekly volume bar (`low` / `mid` / `hit` / `high`) inside each body-part row on Bodybuilding Progress.
+  - **Upgraded session recap (`SessionRecapMath`):** Finish summary card now also displays **Total tonnage**, **PRs hit**, and **Session duration** (and preserves tonnage & PRs across app reloads).
+- **Database & Backup:** unchanged (v8); zero schema migrations.
+- **Owner previewed on iPhone** via Vercel preview branch and approved ("all good, lets do it").
+
+## 1.26.1 (2026-11-28, branch `feat/android-polish-parity`): Android visual polish parity + web CI layout fixes
+- **Android Today visual parity with Web:**
+  - **PR celebration (`SetRow.kt`, `ExerciseCard.kt`):** added the one-shot molten-gold shimmer sweep across the set row and crisp **PR** badge pop when a newly logged set achieves a PR.
+  - **Rest timer glow & ready pulse (`RestTimerBar.kt`):** added the subtle breathing accent glow in the final 10 seconds ("Almost up") and the green double-pulse + glow at `0:00` ("Ready").
+  - **Barbell plate labels & slide-on (`PlateStrip.kt`):** added micro weight labels (`25`/`20`/`15`) locked to the bar's physical size (safe at 2× font scale) and the staggered slide-on animation.
+  - All three animations respect Android's reduced-motion setting (`LocalMotion`).
+- **Web layout & browser test fixes (found by CI):**
+  - **Finish summary grid at 320 px / 200 % text (`today.css`):** `.today-summary-grid` now uses `auto-fit` so Volume / Duration / New PR tiles stack cleanly instead of overflowing or overlapping on narrow screens at large text.
+  - **Landscape bottom-row ⋮ menu (`Menu.tsx`):** flips above its button if scrolling down hits the bottom of the screen and would still clip behind the rest bar.
+  - **Stale e2e expectations (`backup.spec.ts`, `plates.spec.ts`):** updated backup round-trip check to version 8 and Lat pulldown menu check to include "One side at a time".
+- **Database & Backup:** unchanged (v8); zero schema migrations.
+
+## 1.27 (2026-11-29, branch `feat/gym-qol-and-assisted`): Swap for today, BW/DB/Assisted labels, Today Exercise history, and Assisted-machine tracking (both apps)
+- **Swap for today (`TodayScreen`, `ExerciseCard`, `SkipToday`, both apps):** planned exercises with no sets logged offer **Swap for today** in the ⋮ menu; picking a replacement skips the original for today (`BUSY`) without touching the weekly plan, adds the substitute to today's session, and opens it.
+- **Exercise history from Today (`AppShell` / `App`, `TodayScreen`, `SkipToday`, both apps):** every exercise's ⋮ menu on Today offers **Exercise history**, opening its full history screen and returning straight to Today on Back.
+- **Bodyweight, Dumbbell & Assisted labels (`LoadStyle` / `loadStyle.ts`, `SetRow`, `ExerciseCard`, both apps):**
+  - Bodyweight-first exercises (e.g. Chest dip, Pull-up) display `BW` for `0` kg and `BW + X` for added weight, with the hint `"0 = bodyweight, or enter added kg"`.
+  - Dumbbell-first exercises show `"Weight per dumbbell (each hand)"`.
+  - Assisted exercises (e.g. Assisted dip, Assisted pull-up) display `X assist` (or `plate X assist`) and `"Assistance weight · less is stronger"`.
+- **Assisted-machine progression & PR tracking (`AssistedMath` / `assisted.ts`, `TodayViewModel` / `useToday.ts`, `ProgressViewModel` / `useProgress.ts`, both apps):** lower assistance weight (or equal weight with more reps) counts as a new PR and "going up" on Bodybuilding Progress, and earned coach progression bumps lower the assistance target instead of raising it.
+- **Database & Backup:** unchanged (v8); zero schema migrations.
+
+
+
+
