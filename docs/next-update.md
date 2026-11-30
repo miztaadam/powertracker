@@ -2264,6 +2264,29 @@ Nothing here says what a real phone does: no phone was available.
 - **Assisted-machine progression & PR tracking (`AssistedMath` / `assisted.ts`, `TodayViewModel` / `useToday.ts`, `ProgressViewModel` / `useProgress.ts`, both apps):** lower assistance weight (or equal weight with more reps) counts as a new PR and "going up" on Bodybuilding Progress, and earned coach progression bumps lower the assistance target instead of raising it.
 - **Database & Backup:** unchanged (v8); zero schema migrations.
 
+## 1.28 (2026-11-30): a lagging body part's card offers a selection of exercises (both apps)
+Asked for by the owner on 2026-11-30, passing on a user's request: "a selection of accessories is offered when a body part is lagging behind rather than just one"; owner: "Dive in".
 
+**What the lifter gets (both apps), on Coach, bodybuilding side, after a check-in marks a body part as lagging:**
+- **Where the coach would add a new exercise, the card now lists up to three to choose from.** It reads "Add one of these on Wednesday, 3 × 8–12 @ 8", then the body part's weekly sets before and after, then one button per exercise ("Add Lateral raise", "Add Cable lateral raise", "Add Seated lateral raise"), then Dismiss. The one tapped is added on that day with those sets and reps; the others are not.
+- **The coach's own pick is first.** The others are taken for variety: first an exercise that works the body part a different way (a fly beside a press), then one done with different equipment (a cable beside a dumbbell), then the next best.
+- **Only exercises that fit are offered:** for that body part, not already in the plan, done with equipment the plan already uses, and keeping every body part they work at 20 sets a week or under.
+- **The list follows the plan.** Add one of them on the Plan tab and it leaves the card; with one left, the card is the one-exercise card it always was ("Add X on Wednesday…", Add to plan).
+- **Cards made before 1.28 get the list too.**
 
+**What did not change:**
+- **Where the coach's answer is "add a set" to exercises already in the plan, there is still no list.** That rule comes first, as before: more sets on what is already done, and a new exercise only when none of those can take one.
+- The powerlifting side's stall and weak-point cards, and the swap and skip cards, are as they were.
+- **No stored data and no backup change.** The list is worked out from the plan when the card is drawn (`PhysiqueCoach.moreWorkChoices`) and stored nowhere, so the backup stays version 8 and an older copy of the app reads everything as before.
+
+**Decided while building, told to the owner with the pictures:**
+1. **Three at most** (the swap card's number), in the stuck exercise's look: one button each.
+2. **With only one exercise that fits, the card is unchanged.**
+3. **A tap on an exercise that no longer fits** (the plan changed between the card being drawn and the tap) adds nothing, says "Your plan has changed since; nothing was added", and the card stays with its list as it is now.
+4. **No list when the coach's own pick could not be added** (it is in the plan by now, its day is full, or it would pass 20 sets a week): the card stands as before and applying it says why.
+5. **The numbers behind it are the designer's, not sourced** (three choices; variety by kind, then by equipment), as the rest of this coach's numbers are but the weekly ceiling.
+
+**Also in this release, no app change:** the Android screenshots in `docs/design/screens/` are re-shot. 56 of them had been left as they were in 1.24 by the 1.25, 1.26 and 1.27 releases (Today, Progress, the plate sheet, the guide; the Settings pictures still said 1.24).
+
+**Baseline before the work, on 1.27 as published (`c4a1371`):** CI passed there (Kotlin, web, both browser passes). The timing checks, which CI does not run, were run here three times on a clean copy: 6 of 6 each.
 
