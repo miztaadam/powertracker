@@ -204,6 +204,22 @@ class ScreenshotTest {
     @Test
     fun coachChoice() = render("coach-choice-bodybuilding", Tab.COACH, TrainingMode.BODYBUILDING) { CoachChoiceShowcase() }
 
+    // 1.29: working around an injury. A sore shoulder marked in Settings, and what Today, Plan and Coach say about it.
+    @Test
+    fun settingsInjury() = render("settings-injury", null) { SettingsInjuryShowcase() }
+
+    @Test
+    fun todayInjury() = render("today-injury", Tab.TODAY) { TodayInjuryShowcase() }
+
+    @Test
+    fun planInjury() = render("plan-injury", Tab.PLAN) { PlanInjuryShowcase() }
+
+    @Test
+    fun planInjurySwap() = render("plan-injury-swap", Tab.PLAN) { PlanInjurySwapShowcase() }
+
+    @Test
+    fun coachInjury() = render("coach-injury", Tab.COACH) { CoachInjuryShowcase() }
+
     // The bodybuilding side's plan builder (stage 2): its four steps.
     @Test
     fun planBuilderDays() = render("plan-builder-days-bodybuilding", null, TrainingMode.BODYBUILDING) { PlanBuilderShowcase(BuilderStep.DAYS) }

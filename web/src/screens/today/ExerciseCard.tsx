@@ -646,8 +646,6 @@ export function ExerciseRow({
           <span className="today-pair-second today-pair-row">
             {item.planned && <span className="today-row-plan headline-small">{planText(item.planned)}</span>}
             {item.superset && <Pill text={supersetTag(item.superset.half)} />}
-            {/* 1.29: it loads a joint marked as injured. */}
-            {item.injured && <Pill text={injuryMark(item.injured)} tone="warning" />}
             {item.singleSided && <Pill text="One side" />}
             {item.isComplete ? (
               <Pill text="Done" tone="success" icon={<CheckIcon />} />
@@ -657,6 +655,9 @@ export function ExerciseRow({
               item.sets.length > 0 && <Pill text={`${item.sets.length} ${item.sets.length === 1 ? 'set' : 'sets'}`} />
             )}
           </span>
+          {/* 1.29: it loads a joint marked as injured. Several words, so it is a part of its own: beside the plan where
+              there is room, under it where there is not, and wrapping at its spaces on the narrowest row. */}
+          {item.injured && <Pill text={injuryMark(item.injured)} tone="warning" className="today-injury-pill" />}
         </span>
       </button>
       {/* Beside the row's button, not inside it: reading the guide must not open the card. On a narrow row the two stack,

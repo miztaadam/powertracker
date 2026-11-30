@@ -976,3 +976,12 @@
   margin: 0;
   color: var(--warning);
 }
+
+/* The same on a folded row: a label of several words, so it may shrink to the row and wrap at its spaces. */
+.gr-pill.today-injury-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 14px;
+  white-space: normal;
+}

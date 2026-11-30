@@ -197,6 +197,12 @@
   color: var(--warning);
 }
 
+/* Several words (up to "Loads your lower back, hip and knee") in the row's narrow text column: it wraps, never cut. */
+.plan-row-injury.eyebrow {
+  overflow: visible;
+  white-space: normal;
+}
+
 /* The exercises to swap it for: the skip sheet's shape. */
 .plan-swap-head {
   display: flex;
@@ -214,5 +220,12 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: 0 var(--space-6) var(--space-6);
+}
+
+/* An exercise's whole name: a long one wraps at its spaces instead of being cut. */
+.plan-swap-answers .gr-btn-text {
+  overflow: visible;
+  white-space: normal;
+  text-align: center;
 }
 
