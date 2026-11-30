@@ -13,6 +13,7 @@ import { grit, JsCoachSettings, JsExercise, JsHistory, JsSet, type JsLibraryExer
 import { createCustomExercise, library, recentExerciseIds, type CustomExercise } from './exercisePicker'
 import { warmUpSets, type WarmUpSet } from './warmUp'
 import { supersetHalves } from '../db/supersets'
+import { loadedJoints } from './injuries'
 import { isAssistedNewPr, invertAssistedTarget } from './assisted'
 import { isAssistedName } from '../ui/components/loadStyle'
 
@@ -84,6 +85,11 @@ export type TodayItem = {
    * one skipped today, the other is an exercise on its own.
    */
   superset?: TodaySuperset
+  /**
+   * 1.29, there only when it is not empty: the `Joint` names, among those marked as injured, that this exercise
+   * loads. The card and the folded row mark it, and the coach holds its weight.
+   */
+  injured?: readonly string[]
   /**
    * 1.17, each there only when it is not the default: the exercise's current unit (PLATES; absent is kg), which the
    * editor, the targets and the typo check are in; its stored plate setting (WHOLE or HALF; absent is OFF), which the
@@ -696,6 +702,7 @@ function build(d: Stored, l: Local): Pick<TodayState, 'sessionId' | 'items' | 'e
       warmUp: warmUpOpen ? warmUpSets(exercise, editor.weightKg, plan?.reps ?? editor.reps, d.settings.changePlates) : [],
       warmUpDone: l.warmUpDone[exercise.id] ?? l.warmUpDone[standInOf.get(exercise.id) ?? exercise.id] ?? NONE_TICKED,
       ...unitKey(unit),
+      ...(loadedJoints(exercise, d.settings.injured).length > 0 ? { injured: loadedJoints(exercise, d.settings.injured) } : {}),
       ...(offered && plateCount !== 'OFF' ? { plateCount } : {}),
       ...(offered ? { plateOffered: true } : {}),
       ...(singleSided ? { singleSided: true } : {}),

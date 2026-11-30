@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import type { GritDb } from '../../db/db'
 import { todayIso } from '../../domain'
-import { useCoach, type CoachActions, type CoachState } from '../../state/useCoach'
+import { useCoach, type CoachActions, type CoachState, type InjuryNote } from '../../state/useCoach'
 import { useWelcomeBack } from '../../state/useWelcomeBack'
+import { AdviceCard } from '../../ui/components/AdviceCard'
 import { EmptyState } from '../../ui/components/EmptyState'
 import { PrimaryButton } from '../../ui/components/Button'
 import { Card } from '../../ui/components/Card'
-import { BoltIcon } from '../../ui/components/icons'
+import { BoltIcon, HealthAndSafetyIcon } from '../../ui/components/icons'
 import { ScreenHeader } from '../../ui/components/ScreenHeader'
 import { ModeLabel } from '../../ui/components/ModeLabel'
 import { Snackbar } from '../../ui/components/Snackbar'
@@ -46,6 +47,40 @@ export function CheckInDueCard({ onCheckIn }: { onCheckIn: () => void }) {
   )
 }
 
+/** "Squat", "Squat and Leg press", "Squat, Leg press and Lunge". */
+const listed = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+
+/** The line every injury card ends with: the form guides' own advice. */
+export const INJURY_ADVICE = 'For an injury, check with a doctor or physiotherapist.'
+
+/** What an injury card says of the plan: which exercises load the joint, and what the coach does about it. */
+export function injuryBody(note: InjuryNote): string {
+  const n = note.affected.length
+  if (n === 0) return `Nothing in your plan on this side loads it. The coach suggests nothing that does. ${INJURY_ADVICE}`
+  const load = n === 1 ? `${note.affected[0]} loads it` : `${n} exercises in your plan load it: ${listed(note.affected)}`
+  const held = n === 1 ? 'Its weight is held' : 'Their weight is held'
+  const swap = note.swappable > 0 ? ' To swap one, open its ⋮ menu on Plan.' : ''
+  return `${load}. ${held}, and the coach suggests nothing that loads it.${swap} ${INJURY_ADVICE}`
+}
+
+/**
+ * A joint marked as injured (1.29), over the advice: what in the plan loads it and what the coach does about it. It is
+ * no suggestion (the count over the feed leaves it out) and has no Dismiss: "Healed" takes the mark off.
+ */
+export function InjuryCard({ note, onHealed }: { note: InjuryNote; onHealed?: () => void }) {
+  return (
+    <AdviceCard
+      tone="warning"
+      icon={<HealthAndSafetyIcon />}
+      tag="Injury"
+      title={`Working around your ${note.label.toLowerCase()}`}
+      body={injuryBody(note)}
+      secondaryAction={onHealed ? 'Healed' : undefined}
+      onSecondary={onHealed}
+    />
+  )
+}
+
 /** The coach's open advice for the side the app is on, most urgent first. Nothing changes until the lifter taps Apply. */
 export function CoachScreen({ db, today = todayIso, onOpenPlan, onOpenBuilder, onOpenCheckIn = () => {} }: CoachScreenProps) {
   const coach = useCoach(db, today)
@@ -79,7 +114,12 @@ export function CoachContent({ state, actions, welcome, checkIn }: CoachContentP
       <div className="screen-body">
         {welcome}
         {checkIn}
-        {!state.loading && count === 0 && checkIn == null && (
+        {(state.injuries ?? []).map((note) => (
+          <div key={note.joint} {...slideName(`injury-${note.joint}`)}>
+            <InjuryCard note={note} onHealed={actions.healed ? () => void actions.healed?.(note.joint) : undefined} />
+          </div>
+        ))}
+        {!state.loading && count === 0 && checkIn == null && (state.injuries ?? []).length === 0 && (
           <EmptyState icon={<BoltIcon />} title="No advice right now. Keep logging." body="The coach looks at your training each time you finish a session." />
         )}
         {state.cards.map((card) => (

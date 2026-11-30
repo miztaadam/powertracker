@@ -23,6 +23,7 @@ import { RpeInfoButton } from '../library/RpeSheet'
 import { MAX_KG, MAX_REPS, MAX_RPE, MIN_RPE, entryMessage, parseEntry, weightKind, type EntryKind } from './entry'
 import { LastTime } from './LastTime'
 import { WarmUp } from './WarmUp'
+import { WEIGHT_HELD, injuryMark } from '../../state/injuries'
 import { warmUpSets } from '../../state/warmUp'
 import { SkipMenu } from './SkipToday'
 import './today.css'
@@ -180,6 +181,9 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
           <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onSwapToday={onSwapToday} onOpenHistory={onOpenHistory} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
         </span>
       </div>
+
+      {/* 1.29: it loads a joint marked as injured: said under the name, with what the coach does about it. */}
+      {item.injured && <p className="today-injury label-medium">{`${injuryMark(item.injured)} · ${WEIGHT_HELD}`}</p>}
 
       {item.suggestion && (
         <CoachSuggestion
@@ -642,6 +646,8 @@ export function ExerciseRow({
           <span className="today-pair-second today-pair-row">
             {item.planned && <span className="today-row-plan headline-small">{planText(item.planned)}</span>}
             {item.superset && <Pill text={supersetTag(item.superset.half)} />}
+            {/* 1.29: it loads a joint marked as injured. */}
+            {item.injured && <Pill text={injuryMark(item.injured)} tone="warning" />}
             {item.singleSided && <Pill text="One side" />}
             {item.isComplete ? (
               <Pill text="Done" tone="success" icon={<CheckIcon />} />

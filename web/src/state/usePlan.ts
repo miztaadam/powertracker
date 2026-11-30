@@ -1,10 +1,11 @@
 import { liveQuery } from 'dexie'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { addPlanItem, deletePlanItem, movePlanItem, planFor, planItemsOn, resolveCatalogue, updatePlanItem } from '../db/catalogue'
+import { addPlanItem, applyPlanChange, deletePlanItem, movePlanItem, planFor, planItemsOn, resolveCatalogue, updatePlanItem } from '../db/catalogue'
 import { activeTrainingDays, getSettings, historyOf, type AppSettings, type GritDb } from '../db/db'
 import { exerciseToJs, planItemToJs } from '../db/mapping'
 import { sideOf, type ExerciseRow, type PlanItemRow, type TrainingMode } from '../db/schema'
 import { setSuperset, supersetHalves } from '../db/supersets'
+import { loadedJoints } from './injuries'
 import { grit, type JsHistory } from '../domain'
 import { toHalfKg } from './useProgress'
 import { slideNextChange } from '../ui/viewTransition'
@@ -17,7 +18,16 @@ export type PlanExercise = ExerciseRow & { id: number }
  * A plan item with its exercise's name. 1.24: `superset` says which half of a superset it is (null: in none), and
  * `canLink` whether "Superset with the one above" is offered for it.
  */
-export type PlanRow = { item: PlanItem; exerciseName: string; superset: 'FIRST' | 'SECOND' | null; canLink: boolean }
+export type PlanRow = {
+  item: PlanItem
+  exerciseName: string
+  superset: 'FIRST' | 'SECOND' | null
+  canLink: boolean
+  /** 1.29: the `Joint` names, among those marked as injured, that the exercise loads; empty for none. */
+  injured: readonly string[]
+  /** 1.29: the exercises to swap it for that load none of them; empty for a main lift and when nothing fits. */
+  alternatives: readonly string[]
+}
 
 /** One weekday (1 = Monday) with its plan items in order. */
 export type DaySection = { weekday: number; rows: PlanRow[] }
@@ -88,6 +98,12 @@ export type PlanActions = {
   remove: (item: PlanItem) => Promise<void>
   /** 1.24: links the item to the one above it as a superset, or takes the link off. Resolves to false when refused. */
   setSuperset: (item: PlanItem, linked: boolean) => Promise<boolean>
+  /**
+   * 1.29: swaps the item's exercise for `choice`, one of its row's `alternatives`, on every day of this side that has
+   * it. Resolves to what to tell the lifter ("Swapped Leg extension for Hip thrust"; that nothing was swapped when the
+   * plan changed meanwhile).
+   */
+  swapAround: (item: PlanItem, choice: string) => Promise<string>
   /** Swaps the item with its neighbour: -1 up, +1 down. */
   move: (item: PlanItem, direction: -1 | 1) => Promise<void>
   /** Creates a custom exercise and resolves to it as a picker entry, ready to `add` or `save`. A catalogue name gives the catalogue's entry. */
@@ -99,6 +115,9 @@ export type PlanActions = {
    */
   setBaseline: (exerciseId: number, text: string) => Promise<void>
 }
+
+/** What `swapAround` says when its exercise has left the plan meanwhile: the domain's own words for a swap that no longer fits. */
+const NOTHING_SWAPPED = 'Your plan has changed since; nothing was swapped'
 
 /** The bodybuilding side's new entries: 3 sets of 8-12 at RPE 8 (the owner's numbers, spec §7.3). */
 export const BODYBUILDING_DEFAULTS = { sets: 3, reps: 8, repsHigh: 12, targetRpe: 8 } as const
@@ -174,6 +193,21 @@ function build({ plan, exercises, settings, recentIds, history }: Stored): Omit<
   // Supersets (1.24), by the domain's rule: which items pair, and which may be linked to the one above.
   const halves = supersetHalves(plan)
   const asJs = plan.map(planItemToJs)
+  // Injuries (1.29): which planned exercises load a joint marked as injured, and what could take their place.
+  const injured = settings.injured
+  const allJs = injured.length > 0 ? exercises.map(exerciseToJs) : []
+  const byId = new Map(allJs.map((e) => [e.id, e]))
+  const around = new Map<number, { injured: readonly string[]; alternatives: readonly string[] }>()
+  const aroundOf = (exerciseId: number) => {
+    let known = around.get(exerciseId)
+    if (known == null) {
+      const exercise = byId.get(exerciseId)
+      const loaded = exercise ? loadedJoints(exercise, injured) : []
+      known = { injured: loaded, alternatives: exercise && loaded.length > 0 ? [...grit.injuryAlternatives(exercise, asJs, allJs, settings.trainingMode, [...injured])] : [] }
+      around.set(exerciseId, known)
+    }
+    return known
+  }
   return {
     sections: weekdays.map((weekday) => ({
       weekday,
@@ -185,6 +219,7 @@ function build({ plan, exercises, settings, recentIds, history }: Stored): Omit<
           exerciseName: names.get(item.exerciseId) ?? 'Unknown exercise',
           superset: halves.get(item.id)?.half ?? null,
           canLink: grit.supersetCanLink(asJs, item.id),
+          ...aroundOf(item.exerciseId),
         })),
     })),
     exercises: exercises.filter((e) => !e.archived),
@@ -306,6 +341,23 @@ export function usePlan(db: GritDb, today: () => string, { knownBests: withBests
   // The pair's two rows keep their places; only how they are drawn changes, so nothing slides.
   const setSupersetLink = useCallback<PlanActions['setSuperset']>((item, linked) => setSuperset(db, item.id, linked), [db])
 
+  // 1.29: read and written in one transaction, so the swap is worked out on the plan as it is stored now.
+  const swapAround = useCallback<PlanActions['swapAround']>(
+    (item, choice) =>
+      db.transaction('rw', db.exercises, db.planItems, db.settings, db.skips, async () => {
+        const [settings, rows] = await Promise.all([getSettings(db), db.exercises.toArray()])
+        const side = sideOf(item)
+        const plan = await planFor(db, side)
+        const exercises = rows.map((row) => exerciseToJs(row as PlanExercise))
+        const exercise = exercises.find((e) => e.id === item.exerciseId)
+        if (exercise == null) return NOTHING_SWAPPED
+        const change = grit.injurySwap(exercise, choice, plan.map(planItemToJs), exercises, side, [...settings.injured])
+        if (change.changed) await applyPlanChange(db, change)
+        return change.message
+      }),
+    [db],
+  )
+
   const addCustomExercise = useCallback<PlanActions['addCustomExercise']>((exercise) => createCustomExercise(db, exercise), [db])
 
   const setBaseline = useCallback<PlanActions['setBaseline']>(
@@ -326,5 +378,5 @@ export function usePlan(db: GritDb, today: () => string, { knownBests: withBests
   )
 
   const state = useMemo(() => (stored ? build(stored) : EMPTY), [stored])
-  return { loading: stored == null, ...state, draft, add, addOnce, save, remove, move, setSuperset: setSupersetLink, addCustomExercise, setBaseline }
+  return { loading: stored == null, ...state, draft, add, addOnce, save, remove, move, setSuperset: setSupersetLink, swapAround, addCustomExercise, setBaseline }
 }

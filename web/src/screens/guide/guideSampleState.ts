@@ -147,7 +147,7 @@ export function guidePlanState(mode: TrainingMode, items: readonly JsPlanItem[],
       rows: plan
         .filter((p) => p.weekday === weekday)
         .sort((a, b) => a.order - b.order || a.id - b.id)
-        .map((item) => ({ item, exerciseName: names.get(item.exerciseId) ?? '', superset: null, canLink: false })),
+        .map((item) => ({ item, exerciseName: names.get(item.exerciseId) ?? '', superset: null, canLink: false, injured: [], alternatives: [] })),
     })),
     exercises: rows.filter((e) => !e.archived),
     recentIds: [],
@@ -169,6 +169,7 @@ export const NO_PLAN_ACTIONS: PlanActions = {
   remove: nothing,
   move: nothing,
   setSuperset: () => Promise.resolve(false),
+  swapAround: () => Promise.resolve(''),
   addCustomExercise: () => Promise.reject(new Error('the guide stores nothing')),
   setBaseline: nothing,
 }

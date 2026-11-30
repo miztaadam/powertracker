@@ -6,11 +6,13 @@ import { haptic } from '../../platform/haptics'
 import type { TrainingMode } from '../../db/schema'
 import type { PickerEntry } from '../../state/exercisePicker'
 import { usePlan, type DaySection, type PlanActions, type PlanDraft, type PlanExercise, type PlanItem, type PlanRow, type PlanState } from '../../state/usePlan'
+import { SWAP_AROUND, injuryMark } from '../../state/injuries'
 import { dayName } from '../../state/weekdayNames'
 import { IconButton, PrimaryButton, SecondaryButton } from '../../ui/components/Button'
 import { Card } from '../../ui/components/Card'
+import { Dialog } from '../../ui/components/Dialog'
 import { formatKg, formatRpe } from '../../ui/components/format'
-import { AddIcon, DeleteIcon, EditIcon, KeyboardArrowDownIcon, KeyboardArrowUpIcon, LinkIcon, LinkOffIcon, ReplayIcon, SettingsIcon, ViewAgendaIcon } from '../../ui/components/icons'
+import { AddIcon, DeleteIcon, EditIcon, KeyboardArrowDownIcon, KeyboardArrowUpIcon, LinkIcon, LinkOffIcon, ReplayIcon, SettingsIcon, SwapHorizIcon, ViewAgendaIcon } from '../../ui/components/icons'
 import { Menu } from '../../ui/components/Menu'
 import { ScreenHeader, SectionHeader } from '../../ui/components/ScreenHeader'
 import { ModeLabel } from '../../ui/components/ModeLabel'
@@ -95,6 +97,8 @@ type OpenDialog =
   | { kind: 'addDetails'; weekday: number; entry: PickerEntry; draft: PlanDraft }
   | { kind: 'edit'; item: PlanItem; exerciseName: string }
   | { kind: 'baseline'; lift: PlanExercise }
+  /** 1.29: the exercises to swap a row's exercise for, none of which loads a joint marked as injured. */
+  | { kind: 'swapAround'; row: PlanRow }
   | null
 
 export type PlanContentProps = {
@@ -191,6 +195,7 @@ export function PlanContent({ state, actions, onOpenSettings, onBuildPlan, onCho
             onMove={(item, direction) => reported(actions.move(item, direction))}
             onDelete={(item) => reported(actions.remove(item))}
             onSuperset={(item, linked) => reported(actions.setSuperset(item, linked))}
+            onSwapAround={(row) => setDialog({ kind: 'swapAround', row })}
           />
         ))}
         {/* The squat, bench and deadlift baselines belong to the powerlifting side. */}
@@ -284,6 +289,18 @@ export function PlanContent({ state, actions, onOpenSettings, onBuildPlan, onCho
         />
       )}
 
+      {dialog?.kind === 'swapAround' && (
+        <SwapAroundSheet
+          row={dialog.row}
+          onSwap={(choice) => {
+            // What happened is said in the message bar: the swap, or that the plan changed meanwhile.
+            reported(actions.swapAround(dialog.row.item, choice).then((text) => setNote((n) => ({ text, id: (n?.id ?? 0) + 1 }))))
+            setDialog(null)
+          }}
+          onDismiss={() => setDialog(null)}
+        />
+      )}
+
       <Snackbar
         message={failures > 0 ? SAVE_FAILED : (note?.text ?? null)}
         showId={failures > 0 ? failures : `note-${note?.id ?? 0}`}
@@ -320,9 +337,11 @@ type DayCardProps = {
   onDelete: (item: PlanItem) => void
   /** 1.24: links `item` to the one above it as a superset, or takes the link off. */
   onSuperset: (item: PlanItem, linked: boolean) => void
+  /** 1.29: opens the exercises that could take the row's place, for one that loads a joint marked as injured. */
+  onSwapAround: (row: PlanRow) => void
 }
 
-function DayCard({ section, onAdd, onEdit, onMove, onDelete, onSuperset }: DayCardProps) {
+function DayCard({ section, onAdd, onEdit, onMove, onDelete, onSuperset, onSwapAround }: DayCardProps) {
   const { rows } = section
   const name = dayName(section.weekday)
   const sets = rows.reduce((sum, row) => sum + row.item.sets, 0)
@@ -356,6 +375,7 @@ function DayCard({ section, onAdd, onEdit, onMove, onDelete, onSuperset }: DayCa
                   onEdit={() => onEdit(row)}
                   onDelete={() => onDelete(row.item)}
                   onSuperset={(linked) => onSuperset(linked ? row.item : (second ?? row).item, linked)}
+                  onSwapAround={() => onSwapAround(row)}
                 />
               )
             })}
@@ -378,15 +398,46 @@ type PlanItemRowProps = {
   partnerName: string | null
   /** True: link this row to the one above it. False: take its superset's link off. */
   onSuperset: (linked: boolean) => void
+  onSwapAround: () => void
+}
+
+/**
+ * The exercises to swap a row's exercise for (1.29), none of which loads a joint marked as injured: one button each,
+ * best first. The swap is made on every day of this side that has the exercise, sets and reps kept.
+ */
+function SwapAroundSheet({ row, onSwap, onDismiss }: { row: PlanRow; onSwap: (choice: string) => void; onDismiss: () => void }) {
+  const title = `Swap ${row.exerciseName}`
+  return (
+    <Dialog
+      open
+      variant="sheet"
+      title={title}
+      onDismiss={onDismiss}
+      header={
+        <div className="plan-swap-head">
+          <h2 className="headline-small">{title}</h2>
+          <p className="plan-muted body-medium">{`${injuryMark(row.injured)}. These train the same body part and do not.`}</p>
+        </div>
+      }
+    >
+      <div className="plan-swap-answers" role="group" aria-label="Exercises">
+        {row.alternatives.map((name) => (
+          <SecondaryButton key={name} text={`Swap for ${name}`} onClick={() => onSwap(name)} />
+        ))}
+      </div>
+    </Dialog>
+  )
 }
 
 /** A superset row's tag: "Superset A" on the first exercise, "Superset B" on the one done straight after it. */
 export const supersetTag = (half: 'FIRST' | 'SECOND'): string => (half === 'FIRST' ? 'Superset A' : 'Superset B')
 
-function PlanItemRow({ position, row, canMoveUp, canMoveDown, onMove, onEdit, onDelete, partnerName, onSuperset }: PlanItemRowProps) {
+function PlanItemRow({ position, row, canMoveUp, canMoveDown, onMove, onEdit, onDelete, partnerName, onSuperset, onSwapAround }: PlanItemRowProps) {
   const { item, exerciseName, superset } = row
-  // Read with the row: "Squat  3 × 5 @ 8, superset with Row".
-  const label = superset != null && partnerName != null ? `${planItemText(exerciseName, item)}, superset with ${partnerName}` : planItemText(exerciseName, item)
+  // Read with the row: "Squat  3 × 5 @ 8, superset with Row", and (1.29) "…, loads your knee".
+  const label =
+    (superset != null && partnerName != null ? `${planItemText(exerciseName, item)}, superset with ${partnerName}` : planItemText(exerciseName, item)) +
+    (row.injured.length > 0 ? `, ${injuryMark(row.injured).toLowerCase()}` : '')
   return (
     <li className={superset === 'SECOND' ? 'plan-row plan-row-second' : 'plan-row'} aria-label={label} {...slideName(`plan-${item.id}`)}>
       <span className="plan-row-position title-small" aria-hidden="true">
@@ -394,6 +445,7 @@ function PlanItemRow({ position, row, canMoveUp, canMoveDown, onMove, onEdit, on
       </span>
       <div className="plan-grow plan-row-text" aria-hidden="true">
         {superset != null && <p className="plan-row-superset eyebrow">{supersetTag(superset)}</p>}
+        {row.injured.length > 0 && <p className="plan-row-injury eyebrow">{injuryMark(row.injured)}</p>}
         <p className="plan-row-name title-medium">{exerciseName}</p>
         <p className="plan-row-dose headline-small">
           {item.sets} × {repsOf(item)}
@@ -411,6 +463,8 @@ function PlanItemRow({ position, row, canMoveUp, canMoveDown, onMove, onEdit, on
           // 1.24: offered where the rule allows it (one above it, another exercise, neither in a pair already).
           ...(row.canLink ? [{ text: 'Superset with the one above', icon: <LinkIcon />, onSelect: () => onSuperset(true) }] : []),
           ...(superset != null ? [{ text: 'Remove superset', icon: <LinkOffIcon />, onSelect: () => onSuperset(false) }] : []),
+          // 1.29: where it loads a joint marked as injured and something else for the body part does not.
+          ...(row.alternatives.length > 0 ? [{ text: SWAP_AROUND, icon: <SwapHorizIcon />, onSelect: onSwapAround }] : []),
           { text: 'Delete', icon: <DeleteIcon />, danger: true, onSelect: onDelete },
         ]}
       />

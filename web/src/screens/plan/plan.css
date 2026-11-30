@@ -191,3 +191,28 @@
 .plan-form-actions {
   display: contents;
 }
+
+/* 1.29: a row whose exercise loads a joint marked as injured says so over its name, in the warning colour. */
+.plan-row-injury {
+  color: var(--warning);
+}
+
+/* The exercises to swap it for: the skip sheet's shape. */
+.plan-swap-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-6) var(--space-4);
+}
+
+.plan-swap-head p {
+  margin: 0;
+}
+
+.plan-swap-answers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) var(--space-6);
+}
+
