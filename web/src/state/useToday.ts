@@ -927,6 +927,9 @@ export function useToday(db: GritDb, today: () => string, onSetLogged?: (isMainO
         current.plan,
         current.settings.defaultRpe,
         current.settings.changePlates,
+        // 1.29: marking a joint as injured, or taking the mark off, asks again: today's open targets were deleted with
+        // the change, and are worked out again held or not.
+        current.settings.injured,
         current.skips.map((s) => [s.id, s.date, s.reason]),
         // 1.17: a change of an exercise's plate setting asks again (the coach then reads it in its new unit). Only the
         // exercises counting plates are in the key, so a kg-only lifter's passes are as they were.

@@ -5,13 +5,13 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeBackup, encodeBackup, exportBackup } from '../../backup/backup'
 import { BACKUP_VERSION } from '../../backup/format'
-import { getSettings, readSafetyCopy, updateSettings, writeSafetyCopy, type GritDb } from '../../db/db'
+import { DEFAULT_SETTINGS, getSettings, readSafetyCopy, updateSettings, writeSafetyCopy, type GritDb } from '../../db/db'
 import { CREDENTIAL_KEY } from '../../platform/passkeyLock'
 import { TODAY, exerciseNamed, plan, todayFixture } from '../../test/todayFixture'
 import { CREDENTIAL_ID, cancelled, clearWebAuthn, mockWebAuthn } from '../../test/webauthn'
 import { shownVersion } from './appVersion'
 import { APP_VERSION } from './build'
-import { NO_VIBRATION_ON_IPHONE, SettingsScreen } from './SettingsScreen'
+import { INJURIES_NOTE, NO_VIBRATION_ON_IPHONE, SettingsScreen } from './SettingsScreen'
 
 const WEB_BACKUP = readFileSync(resolve(__dirname, '../../backup/__fixtures__/web-v1.json'), 'utf8')
 const NOW = new Date(2026, 10, 11, 9, 41).getTime()
@@ -92,6 +92,48 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Silent' })).toBeChecked())
     expect(stepper('Main lift rest').getByText('210 s')).toBeInTheDocument()
     expect(screen.getAllByRole('radio').map((r) => r.parentElement?.textContent)).toEqual(['Sound', 'Silent', 'Off'])
+  })
+
+  // 1.29: the body parts to work around.
+  it('injuries_eachBodyPartIsAChip_aTapMarksIt_andASecondTakesTheMarkOff', async () => {
+    show()
+    const group = within(await screen.findByRole('group', { name: 'Injured body parts' }))
+    expect(group.getAllByRole('checkbox').map((c) => (c as HTMLInputElement).labels?.[0]?.textContent)).toEqual(['Neck', 'Shoulder', 'Elbow', 'Wrist', 'Lower back', 'Hip', 'Knee', 'Ankle'])
+    for (const chip of group.getAllByRole('checkbox')) expect(chip).not.toBeChecked()
+    expect(screen.getByText(INJURIES_NOTE)).toBeInTheDocument()
+    expect(INJURIES_NOTE).toContain('check with a doctor or physiotherapist')
+
+    await userEvent.click(group.getByText('Knee'))
+    await waitFor(async () => expect((await getSettings(db)).injured).toEqual(['KNEE']))
+    await waitFor(() => expect(group.getByRole('checkbox', { name: 'Knee' })).toBeChecked())
+    await userEvent.click(group.getByText('Shoulder'))
+    await waitFor(async () => expect((await getSettings(db)).injured).toEqual(['SHOULDER', 'KNEE']))
+
+    await userEvent.click(group.getByText('Knee'))
+    await waitFor(async () => expect((await getSettings(db)).injured).toEqual(['SHOULDER']))
+    await waitFor(() => expect(group.getByRole('checkbox', { name: 'Knee' })).not.toBeChecked())
+    // No other setting moved.
+    expect({ ...(await getSettings(db)), injured: [] }).toEqual({ ...DEFAULT_SETTINGS, injured: [] })
+  })
+
+  it('injuries_markingOne_forgetsTodaysOpenTargets_soTheyAreWorkedOutAgain_andKeepsTheRest', async () => {
+    const squat = (await exerciseNamed(db, 'Squat')).id
+    const P = 'com.powertracker.domain.model.AdvicePayload'
+    const target = (createdAt: string, status: string) => ({
+      type: 'TARGET', lift: 'SQUAT', createdAt, reason: 'Last time', severity: 0, status, mode: 'POWERLIFTING',
+      payloadJson: `{"type":"${P}.Target","exerciseId":${squat},"weightKg":105,"reps":5,"rpe":8}`,
+    })
+    await db.advice.bulkAdd([target(TODAY, 'OPEN'), target(TODAY, 'APPLIED'), target('2026-11-10', 'OPEN'), { ...target(TODAY, 'OPEN'), type: 'DELOAD', payloadJson: `{"type":"${P}.Deload"}` }] as never[])
+    show()
+    const group = within(await screen.findByRole('group', { name: 'Injured body parts' }))
+    await userEvent.click(group.getByText('Knee'))
+    await waitFor(async () => expect((await getSettings(db)).injured).toEqual(['KNEE']))
+    // Today's open target is gone; the one applied today, yesterday's, and a card that is no target stay.
+    expect((await db.advice.toArray()).map((a) => [a.type, a.createdAt, a.status])).toEqual([
+      ['TARGET', TODAY, 'APPLIED'],
+      ['TARGET', '2026-11-10', 'OPEN'],
+      ['DELOAD', TODAY, 'OPEN'],
+    ])
   })
 
   it('appLock_on_makesThePasskey_off_forgetsIt', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { activeTrainingDays, setTrainingMode, withTrainingDayToggled, type AppSettings, type GritDb } from '../../db/db'
-import { todayIso } from '../../domain'
+import { setInjury } from '../../db/injuries'
+import { grit, todayIso } from '../../domain'
 import { canVibrate, isIos } from '../../platform/device'
 import { clearLock, createLock, lockSupported } from '../../platform/passkeyLock'
 import { useSettings, type SettingsActions, type SettingsState } from '../../state/useSettings'
@@ -101,6 +102,7 @@ export function SettingsScreen({ db, onBack, onOpenGuide = () => {}, today = tod
             <SettingsContent
               settings={settings.settings}
               onUpdate={(change) => void settings.update(change).catch(() => say(SAVE_FAILED))}
+              onInjury={(joint, on) => void setInjury(db, joint, on, today()).catch(() => say(SAVE_FAILED))}
               onAppLock={setAppLock}
               shownMode={held ?? settings.settings.trainingMode}
               onBodybuilding={(on) => {
@@ -133,11 +135,20 @@ export function SettingsScreen({ db, onBack, onOpenGuide = () => {}, today = tod
   )
 }
 
-export type SettingsContentProps = {
+export /** The body parts a lifter can mark as injured (1.29), in the domain's order. */
+const JOINTS = grit.joints().map((j) => ({ name: j.name, label: j.label }))
+
+/** Under the injury chips: what marking one does, and what it does not. The last sentence is the form guides' own. */
+export const INJURIES_NOTE =
+  'Mark a body part you need to work around. The coach stops raising the weight on exercises that load it, marks them on Today and Plan, and suggests none of them. This is not medical advice: for an injury, check with a doctor or physiotherapist.'
+
+type SettingsContentProps = {
   settings: SettingsState['settings']
   /** The side whose rows show: the stored side, except while the mode switch animation holds the old one. */
   shownMode?: SettingsState['settings']['trainingMode']
   onUpdate: (change: Parameters<SettingsActions['update']>[0]) => void
+  /** 1.29: marks a joint (a `Joint` name) as injured, or takes the mark off. Without it the section is not drawn. */
+  onInjury?: (joint: string, injured: boolean) => void
   /** App lock is not just stored: turning it on makes a passkey. */
   onAppLock: (on: boolean) => void
   /** Bodybuilding mode is not just stored: switching sides dates the side left (`setTrainingMode`). */
@@ -145,7 +156,7 @@ export type SettingsContentProps = {
 }
 
 /** The settings themselves, as grouped cards of rows. */
-export function SettingsContent({ settings, shownMode = settings.trainingMode, onUpdate, onAppLock, onBodybuilding }: SettingsContentProps) {
+export function SettingsContent({ settings, shownMode = settings.trainingMode, onUpdate, onInjury, onAppLock, onBodybuilding }: SettingsContentProps) {
   // The bodybuilding side has no main lifts: it hides the powerlifting rows (planned effort for main lifts, strict
   // press on Progress, main lift rest) and its one rest is every exercise's. Their stored values are kept as they are.
   const powerlifting = shownMode !== 'BODYBUILDING'
@@ -198,6 +209,21 @@ export function SettingsContent({ settings, shownMode = settings.trainingMode, o
           ))}
         </div>
       </Card>
+
+      {onInjury && (
+        <>
+          {/* 1.29: the body parts to work around. The coach holds the weight on what loads one and suggests none of it. */}
+          <SectionHeader title="Injuries" />
+          <Card contentPadding={0} className="settings-injuries">
+            <div className="settings-injuries-row" role="group" aria-label="Injured body parts">
+              {JOINTS.map((joint) => (
+                <ChoiceChip key={joint.name} text={joint.label} selected={settings.injured.includes(joint.name)} onClick={() => onInjury(joint.name, !settings.injured.includes(joint.name))} />
+              ))}
+            </div>
+            <p className="settings-text body-small">{INJURIES_NOTE}</p>
+          </Card>
+        </>
+      )}
 
       <SectionHeader title="Rest timer" />
       <Group>
