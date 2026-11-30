@@ -74,6 +74,16 @@ class PhysiqueBridgeTest {
         assertEquals(3, traps.added.single().item.weekday)
         assertEquals("BODYBUILDING", traps.added.single().item.mode)
         assertEquals(12, traps.added.single().item.repsHigh)
+        // 1.28: the selection the card offers, and one of it added in the pick's place.
+        assertContentEquals(arrayOf("Barbell shrug", "DB shrug"), GritDomain.physiqueMoreWorkChoices(out.advice[1].payloadJson, jsPlan, jsExercises))
+        val chosen = GritDomain.physiqueApplyMoreWork(out.advice[1].payloadJson, jsPlan, jsExercises, "DB shrug")
+        assertEquals("Added DB shrug to Wednesday", chosen.message)
+        assertEquals("DB shrug", chosen.added.single().name)
+        assertEquals(false, GritDomain.physiqueApplyMoreWork(out.advice[1].payloadJson, jsPlan, jsExercises, "Leg extension").changed)
+        // A null choice is the card's own, as no choice is.
+        assertEquals("Added Barbell shrug to Wednesday", GritDomain.physiqueApplyMoreWork(out.advice[1].payloadJson, jsPlan, jsExercises, null).message)
+        // A card that adds sets offers none.
+        assertEquals(0, GritDomain.physiqueMoreWorkChoices(out.advice[0].payloadJson, jsPlan, jsExercises).size)
         val chest = GritDomain.physiqueApplyMoreWork(out.advice[0].payloadJson, jsPlan, jsExercises)
         assertEquals("Added a set to 2 exercises", chest.message)
         assertContentEquals(intArrayOf(4, 4), chest.updated.map { it.sets }.toIntArray())

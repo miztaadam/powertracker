@@ -67,8 +67,12 @@ sealed interface CardDetail {
         val additions: List<AccessoryPrescription>,
     ) : CardDetail
 
-    /** More work for a lagging body part (stage 3, bodybuilding side): what Add to plan would change. */
-    data class MoreWork(val payload: AdvicePayload.MoreWork) : CardDetail
+    /**
+     * More work for a lagging body part (stage 3, bodybuilding side): what Add to plan would change. [choices] (1.28) is
+     * the selection a card that adds an exercise offers, the coach's pick first ([PhysiqueCoach.moreWorkChoices], worked
+     * out from the plan as it is now); with fewer than two the card is the one-exercise card it always was.
+     */
+    data class MoreWork(val payload: AdvicePayload.MoreWork, val choices: List<String> = emptyList()) : CardDetail
 
     /** A stuck exercise and the alternatives to swap it for (stage 3, bodybuilding side). */
     data class Swap(val payload: AdvicePayload.Swap) : CardDetail
@@ -125,7 +129,7 @@ class CoachViewModel(
             val cards = Coaching.feedFor(open, mode, history)
                 .filter { it.type in FEED_ORDER && it.id !in busy && !expired(it, date) }
                 .sortedWith(compareBy<Advice> { FEED_ORDER.indexOf(it.type) }.thenByDescending { it.createdAt }.thenByDescending { it.id })
-                .mapNotNull { a -> detail(a, stats, date, plan, exercises)?.let { CoachCard(a, it) } }
+                .mapNotNull { a -> detail(a, stats, date, plan, exercises, plans.bodybuilding)?.let { CoachCard(a, it) } }
             CoachState(
                 loading = false, cards = cards, welcomeBack = Coaching.welcomeBack(s.leftOn(mode), date, plan.isNotEmpty(), Coaching.firstSessionOn(mode, history)),
                 checkInDue = mode == TrainingMode.BODYBUILDING && Coaching.checkInDue(history, plans.bodybuilding, checkIns, date),
@@ -140,7 +144,7 @@ class CoachViewModel(
     /** An OPEN deload or re-entry stops counting after 14 days (see [Coach.openExpired]), so it leaves the feed too. */
     private fun expired(advice: Advice, date: LocalDate): Boolean = Coach.openExpired(advice.type, advice.createdAt, date)
 
-    private fun detail(advice: Advice, stats: HistoryStats, date: LocalDate, plan: List<PlanItem>, exercises: List<Exercise>): CardDetail? =
+    private fun detail(advice: Advice, stats: HistoryStats, date: LocalDate, plan: List<PlanItem>, exercises: List<Exercise>, bodybuilding: List<PlanItem>): CardDetail? =
         when (val payload = advice.payload) {
             is AdvicePayload.Accessories -> {
                 val trend = advice.lift?.let { stats.weeklyTrend(it, date) }.orEmpty().takeLast(TREND_WEEKS)
@@ -155,7 +159,7 @@ class CoachViewModel(
                 muscles = AccessoryMap.muscles(payload.lift, payload.missPoint),
                 additions = weakPointAdditions(payload, plan, exercises),
             )
-            is AdvicePayload.MoreWork -> CardDetail.MoreWork(payload)
+            is AdvicePayload.MoreWork -> CardDetail.MoreWork(payload, PhysiqueCoach.moreWorkChoices(payload, bodybuilding, exercises.associateBy { it.id }))
             // A swap for an exercise no longer in the plan has nothing left to swap.
             is AdvicePayload.Swap -> if (plan.any { it.exerciseId == payload.exerciseId }) CardDetail.Swap(payload) else null
             is AdvicePayload.Target -> null
@@ -227,6 +231,9 @@ class CoachViewModel(
      * Swaps a stuck exercise for [choice], one of its alternatives, on every day it is planned. When the plan changed
      * since so that the swap no longer fits, nothing changes, the message says why and the card stays, so another
      * alternative can still be chosen.
+     *
+     * Also the choice on a lagging body part's card (1.28): [choice], one of its selection, is added in the place of the
+     * coach's own pick. One that no longer fits adds nothing, and the card stays with the selection as it is now.
      */
     fun swap(adviceId: Long, choice: String) = once(adviceId) {
         val target = advice.open().first().firstOrNull { it.id == adviceId } ?: return@once
@@ -235,6 +242,7 @@ class CoachViewModel(
             is AdvicePayload.Swap -> PhysiqueCoach.applySwap(payload, choice, training.plan(TrainingMode.BODYBUILDING).first(), exercises)
             // A skip card swaps on its own side: the side the exercise was skipped on.
             is AdvicePayload.Skipped -> Coaching.applySkipSwap(payload, choice, target.mode, training.plan(target.mode).first(), exercises)
+            is AdvicePayload.MoreWork -> PhysiqueCoach.applyMoreWork(payload, training.plan(TrainingMode.BODYBUILDING).first(), exercises, choice)
             else -> return@once
         }
         if (change.changed) {

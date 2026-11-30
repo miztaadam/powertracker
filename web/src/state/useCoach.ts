@@ -29,9 +29,11 @@ export type CardDetail =
   | { kind: 'weakPoint'; ratio: RatioUi | null; missPoint: MissPoint | null; muscles: string[]; additions: Prescription[] }
   /**
    * A lagging body part (bodybuilding side): `group` is its `MuscleGroup` name. Either sets added to planned exercises
-   * or one new exercise; its weekly sets before and after.
+   * or one new exercise; its weekly sets before and after. `choices` (1.28) is the selection a card that adds an
+   * exercise offers, the coach's pick first (the domain's `moreWorkChoices`, worked out from the plan as it is now);
+   * with fewer than two the card is the one-exercise card it always was.
    */
-  | { kind: 'moreWork'; group: string; addSets: SetAdditionUi[]; newExercise: NewExerciseUi | null; weeklyBefore: number; weeklyAfter: number }
+  | { kind: 'moreWork'; group: string; addSets: SetAdditionUi[]; newExercise: NewExerciseUi | null; weeklyBefore: number; weeklyAfter: number; choices: string[] }
   /** An exercise stuck for three weeks or more (bodybuilding side): what to swap it for, best first. */
   | { kind: 'swap'; exerciseId: number; name: string; group: string; since: string; weeks: number; alternatives: string[] }
   /**
@@ -198,7 +200,7 @@ function weakPointAdditions(lift: Lift, missPoint: MissPoint | null, plan: PlanI
     .map(({ name, heavy }) => (heavy ? { exerciseName: name, sets: 3, repsLow: 3, repsHigh: 5 } : { exerciseName: name, sets: 3, repsLow: 8, repsHigh: 10 }))
 }
 
-function detailFor(lift: Lift | null, payload: Payload, d: Stored, createdAt: string): CardDetail {
+function detailFor(lift: Lift | null, payload: Payload, d: Stored, createdAt: string, payloadJson: string): CardDetail {
   switch (payload.kind) {
     case 'accessories': {
       const trend = lift ? grit.weeklyTrend(d.history, lift, d.today).slice(-TREND_WEEKS).map((p) => p.value) : []
@@ -218,7 +220,8 @@ function detailFor(lift: Lift | null, payload: Payload, d: Stored, createdAt: st
         additions: weakPointAdditions(payload.lift, payload.missPoint, d.plan, d.history.exercises),
       }
     case 'moreWork':
-      return payload
+      // The card is on the bodybuilding side's feed only, so `d.plan` is that side's plan: what the selection is read from.
+      return { ...payload, choices: payload.newExercise ? [...grit.physiqueMoreWorkChoices(payloadJson, d.plan.map(planItemToJs), d.history.exercises)] : [] }
     case 'swap':
       return { ...payload, weeks: weeksSince(payload.since, createdAt) }
     case 'skip':
@@ -243,7 +246,7 @@ function build(d: Stored, busy: ReadonlySet<number>): CoachCard[] {
       // A swap for an exercise no longer in the plan has nothing to swap.
       if ((payload.kind === 'swap' || payload.kind === 'skip') && !d.plan.some((p) => p.exerciseId === payload.exerciseId)) return []
       const lift = asLift(a.lift)
-      return [{ advice: { id: a.id, type: a.type, lift, createdAt: a.createdAt, reason: a.reason }, detail: detailFor(lift, payload, d, a.createdAt) }]
+      return [{ advice: { id: a.id, type: a.type, lift, createdAt: a.createdAt, reason: a.reason }, detail: detailFor(lift, payload, d, a.createdAt, a.payloadJson) }]
     })
 }
 
@@ -314,11 +317,11 @@ function applyAdvice(db: GritDb, adviceId: number, choice: string | undefined): 
       const exercises = rows.map((row) => exerciseToJs(row as ExerciseRow & { id: number }))
       const change =
         payload.kind === 'moreWork'
-          ? grit.physiqueApplyMoreWork(target.payloadJson, jsPlan, exercises)
+          ? grit.physiqueApplyMoreWork(target.payloadJson, jsPlan, exercises, choice ?? null)
           : grit.physiqueApplySwap(target.payloadJson, choice!, jsPlan, exercises)
-      // A swap that cannot be made changes nothing and its card stays, so another alternative can be tried. More work
-      // is done either way, as the plan says.
-      if (payload.kind === 'swap' && !change.changed) return { text: change.message, done: false }
+      // A swap that cannot be made changes nothing and its card stays, so another alternative can be tried. So does a
+      // choice from a lagging body part's selection (1.28). More work with no choice is done either way, as the plan says.
+      if ((payload.kind === 'swap' || choice != null) && !change.changed) return { text: change.message, done: false }
       await applyPlanChange(db, change)
       message = change.message
     } else {

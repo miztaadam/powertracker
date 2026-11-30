@@ -88,6 +88,12 @@ object PhysiqueCoach {
     /** Alternatives offered with a swap. The designer's number, not sourced. */
     const val ALTERNATIVES = 3
 
+    /**
+     * Exercises a lagging body part's card offers to choose from, where it adds an exercise (1.28). The designer's
+     * number, not sourced: the swap card's.
+     */
+    const val CHOICES = ALTERNATIVES
+
     /** Sets, reps and RPE of a new exercise: the owner's 3 x 8-12 at RPE 8. */
     private const val NEW_SETS = PlanBuilder.SETS
     private const val NEW_REPS_LOW = PlanBuilder.REPS_LOW
@@ -422,6 +428,39 @@ object PhysiqueCoach {
     const val NOTHING_ADDED = "Your plan has changed since; nothing was added"
     const val NOTHING_SWAPPED = "Your plan has changed since; nothing was swapped"
 
+    /**
+     * The exercises [payload]'s card offers for the exercise it adds (1.28: a selection, not the coach's one pick), best
+     * first, at most [CHOICES]; the names are the catalogue's. Empty when the card adds sets and no exercise, and when
+     * its own pick could not be added now (it is in the plan, its day has no room, it would pass the ceiling, or it is
+     * not in the catalogue): the card then stands as it was, and applying it says why nothing was added.
+     *
+     * Each is one [applyMoreWork] would take on the bodybuilding side of [plan] as it is now: a new-exercise candidate
+     * for the lagging group ([newExerciseCandidates]: an accessory for that body part, not in the plan, done with
+     * equipment the plan already uses) that keeps every group it works at the weekly ceiling or under. The coach's own
+     * pick always comes first, candidate today or not. The others are taken for variety: first those that work the body
+     * part in a way no exercise chosen so far does (a fly beside a press), then the rest, each in the candidates' order.
+     *
+     * The list is worked out when the card is drawn and is stored nowhere, so a card made before 1.28 offers it too, and
+     * no stored data or backup changes. It follows the plan: an exercise added since is no longer offered.
+     */
+    fun moreWorkChoices(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>): List<String> {
+        val new = payload.newExercise ?: return emptyList()
+        val items = plan.on(TrainingMode.BODYBUILDING)
+        if (inPlan(new.name, items, exercises) || items.count { it.weekday == new.weekday } >= MAX_EXERCISES) return emptyList()
+        val fitting = newExerciseCandidates(payload.group, items, exercises)
+            .filter { e -> groupsOf(e.muscles).all { weeklySets(items, exercises, it) + new.sets <= WEEKLY_CEILING } }
+        // The pick stands on its own feet: it need not be a candidate today (its equipment may have left the plan since).
+        // Without it there is no selection: a card whose own exercise cannot be added is left to say so when applied.
+        val pick = Library.find(new.name)?.takeIf { e -> groupsOf(e.muscles).all { weeklySets(items, exercises, it) + new.sets <= WEEKLY_CEILING } }
+            ?: return emptyList()
+        val chosen = mutableListOf(pick)
+        val rest = fitting.filter { it.name != pick.name }
+        for (e in rest) if (chosen.size < CHOICES && chosen.none { kindOf(it) == kindOf(e) }) chosen += e
+        for (e in rest) if (chosen.size < CHOICES && e !in chosen) chosen += e
+        // Best first: the pick, then the others as the candidates rank them.
+        return (listOf(pick) + rest.filter { it in chosen }).map { it.name }
+    }
+
     /** More work that would now take a body part past the weekly ceiling. */
     const val NOTHING_ADDED_PAST_CEILING = "Your plan has changed since; that would take a body part past 20 sets a week, so nothing was added"
 
@@ -434,8 +473,14 @@ object PhysiqueCoach {
      * and its day has fewer than [MAX_EXERCISES] items. Each change is taken only if it keeps every group it works at the
      * ceiling or under on the current plan, counting the changes already taken (a group above it is never raised).
      * What did not apply is left alone, and the message says so.
+     *
+     * [choice] (1.28) is the exercise the lifter picked from [moreWorkChoices] in place of the card's own: it is added on
+     * the same day with the same sets, reps and RPE, under the same checks. One that is not offered any more (the plan
+     * changed between the card being drawn and the tap) adds nothing; nor does a choice given to a card that adds sets,
+     * which has no selection.
      */
-    fun applyMoreWork(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>): PlanChange {
+    fun applyMoreWork(payload: AdvicePayload.MoreWork, plan: List<PlanItem>, exercises: Map<Long, Exercise>, choice: String? = null): PlanChange {
+        if (choice != null && payload.newExercise == null) return PlanChange(emptyList(), emptyList(), emptyList(), NOTHING_ADDED, false)
         val items = inWeekOrder(plan.on(TrainingMode.BODYBUILDING))
         // Weekly sets on the current plan, raised as each change below is taken, so the ones already taken count.
         val weekly = MuscleGroup.entries.associateWithTo(HashMap()) { g -> weeklySets(items, exercises, g) }
@@ -458,9 +503,12 @@ object PhysiqueCoach {
             }
         }
         val added = mutableListOf<Pair<PlanItem, String>>()
-        val new = payload.newExercise
+        // The lifter's choice in the card's place, by the name the list gave it; null when it is not offered any more.
+        val offered = if (choice == null) null else moreWorkChoices(payload, plan, exercises).firstOrNull { Library.normalise(it) == Library.normalise(choice) }
+        val new = payload.newExercise?.let { if (choice == null) it else it.copy(name = offered ?: choice) }
         if (new != null) {
             when {
+                choice != null && offered == null -> changedSince++
                 inPlan(new.name, items, exercises) || items.count { it.weekday == new.weekday } >= MAX_EXERCISES -> changedSince++
                 !take(Library.find(new.name)?.muscles.orEmpty(), new.sets) -> pastCeiling++
                 else -> {

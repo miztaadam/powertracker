@@ -203,6 +203,52 @@ class CheckInScreensTest {
     }
 
     @Test
+    fun aMoreWorkCard_withASelection_offersEach_theCoachsPickFirst_andAddsTheOneTapped() {
+        val choices = listOf("Pec deck", "Cable crossover", "Machine chest press")
+        var chosen: Pair<Long, String>? = null
+        var applied = 0L
+        var dismissed = 0L
+        show {
+            CoachContent(
+                CoachState(loading = false, cards = listOf(CoachCard(moreWorkNew, CardDetail.MoreWork(moreWorkNew.payload as AdvicePayload.MoreWork, choices)))),
+                onApply = { applied = it }, onDismiss = { dismissed = it }, onSwap = { id, name -> chosen = id to name },
+            )
+        }
+        compose.onNodeWithText("Chest is lagging").assertExists()
+        // The day and the numbers once, over the list: each is added with them.
+        compose.onNodeWithText("Add one of these on Thursday, 3 × 8–12 @ 8").assertExists()
+        compose.onNodeWithText("Chest: 12 → 15 sets a week").assertExists()
+        // No one-exercise line and no "Add to plan": the buttons are the choice.
+        assertEquals(0, compose.onAllNodesWithText("Add Pec deck on Thursday, 3 × 8–12 @ 8").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Add to plan").fetchSemanticsNodes().size)
+        // In the order given, the coach's pick first.
+        val tops = choices.map { compose.onNodeWithText("Add $it").fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        assertTrue(tops.distinct().size == 3)
+
+        compose.onNodeWithText("Add Cable crossover").performClick()
+        assertEquals(2L to "Cable crossover", chosen)
+        assertEquals(0L, applied)
+        compose.onNodeWithText("Dismiss").performClick()
+        assertEquals(2L, dismissed)
+    }
+
+    @Test
+    fun aMoreWorkCard_withOneChoiceOrNone_isTheOneExerciseCardItAlwaysWas() {
+        var applied = 0L
+        show {
+            CoachContent(
+                CoachState(loading = false, cards = listOf(CoachCard(moreWorkNew, CardDetail.MoreWork(moreWorkNew.payload as AdvicePayload.MoreWork, listOf("Pec deck"))))),
+                onApply = { applied = it }, onDismiss = {},
+            )
+        }
+        compose.onNodeWithText("Add Pec deck on Thursday, 3 × 8–12 @ 8").assertExists()
+        assertEquals(0, compose.onAllNodesWithText("Add one of these", substring = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Add to plan").performClick()
+        assertEquals(2L, applied)
+    }
+
+    @Test
     fun aSwapCard_offersEachAlternative() {
         var swapped: Pair<Long, String>? = null
         var dismissed = 0L

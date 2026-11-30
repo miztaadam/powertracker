@@ -293,12 +293,22 @@ object GritDomain {
             prior.map { it.toDomain() }.forSide(TrainingMode.BODYBUILDING), parseDate("today", today),
         ).map { it.toJs() }.toTypedArray()
 
-    /** A MORE_WORK advice's stored payload ([payloadJson]) applied to the bodybuilding side of [plan]. */
-    fun physiqueApplyMoreWork(payloadJson: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange =
+    /**
+     * A MORE_WORK advice's stored payload ([payloadJson]) applied to the bodybuilding side of [plan]. [choice] (1.28) is
+     * the exercise picked from [physiqueMoreWorkChoices] in place of the card's own; null or absent for the card's.
+     */
+    fun physiqueApplyMoreWork(payloadJson: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, choice: String? = null): JsPlanChange =
         PhysiqueCoach.applyMoreWork(
             payloadOf<AdvicePayload.MoreWork>("payloadJson", payloadJson), plan.map { it.toDomain() },
-            exercises.map { it.toDomain() }.associateBy { it.id },
+            exercises.map { it.toDomain() }.associateBy { it.id }, choice,
         ).toJs()
+
+    /** The exercises a MORE_WORK card ([payloadJson]) offers to choose from, best first ([PhysiqueCoach.moreWorkChoices]). */
+    fun physiqueMoreWorkChoices(payloadJson: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): Array<String> =
+        PhysiqueCoach.moreWorkChoices(
+            payloadOf<AdvicePayload.MoreWork>("payloadJson", payloadJson), plan.map { it.toDomain() },
+            exercises.map { it.toDomain() }.associateBy { it.id },
+        ).toTypedArray()
 
     /** A SWAP advice's stored payload ([payloadJson]) applied with [choice], one of its alternatives. */
     fun physiqueApplySwap(payloadJson: String, choice: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange =

@@ -38,7 +38,8 @@ export declare namespace GritDomain {
             coachingCheckInDue(history: JsHistory, plan: Array<JsPlanItem>, checkIns: Array<JsCheckIn>, today: string): boolean;
             physiqueAfterCheckIn(checkIn: JsCheckIn, history: JsHistory, plan: Array<JsPlanItem>, today: string, prior: Array<JsAdvice>): JsCheckInOutcome;
             physiqueStuck(history: JsHistory, plan: Array<JsPlanItem>, checkIns: Array<JsCheckIn>, prior: Array<JsAdvice>, today: string): Array<JsAdvice>;
-            physiqueApplyMoreWork(payloadJson: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange;
+            physiqueApplyMoreWork(payloadJson: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, choice?: Nullable<string>): JsPlanChange;
+            physiqueMoreWorkChoices(payloadJson: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): Array<string>;
             physiqueApplySwap(payloadJson: string, choice: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange;
             physiqueWeeklySets(plan: Array<JsPlanItem>, exercises: Array<JsExercise>, group: string): number;
             muscleProgressRows(history: JsHistory, plan: Array<JsPlanItem>, checkIns: Array<JsCheckIn>, today: string): Array<JsMuscleRow>;

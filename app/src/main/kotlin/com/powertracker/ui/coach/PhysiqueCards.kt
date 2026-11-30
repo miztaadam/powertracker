@@ -52,6 +52,15 @@ fun moreWorkLines(payload: AdvicePayload.MoreWork): List<String> {
     }
 }
 
+/** Over a selection of exercises (1.28): "Add one of these on Thursday, 3 × 8–12 @ 8". Each is added with the same numbers. */
+fun moreWorkChoiceLine(payload: AdvicePayload.MoreWork): String {
+    val new = requireNotNull(payload.newExercise) { "a card that adds sets has no selection" }
+    return "Add one of these on ${weekdayName(new.weekday)}, ${new.sets} × ${repsText(new.repsLow, new.repsHigh)} @ ${formatRpe(new.rpe)}"
+}
+
+/** A selection's button: "Add Pec deck". */
+fun moreWorkChoiceButton(name: String): String = "Add $name"
+
 /** "Chest: 12 → 14 sets a week". */
 fun weeklyLine(payload: AdvicePayload.MoreWork): String = "${payload.group.label}: ${payload.weeklyBefore} → ${payload.weeklyAfter} sets a week"
 
@@ -77,9 +86,38 @@ fun CheckInDueCard(onCheckIn: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** A lagging body part's suggestion: the sets or the exercise it adds, and the body part's weekly sets before and after. */
+/**
+ * A lagging body part's suggestion: the sets or the exercise it adds, and the body part's weekly sets before and after.
+ * Where it adds an exercise and there are two or more to choose from ([choices], 1.28), the card lists them, the
+ * coach's pick first, one button each in the stuck exercise's look, and [onChoose] adds the one tapped.
+ */
 @Composable
-fun MoreWorkCard(advice: Advice, payload: AdvicePayload.MoreWork, onApply: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun MoreWorkCard(
+    advice: Advice,
+    payload: AdvicePayload.MoreWork,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    choices: List<String> = emptyList(),
+    onChoose: (String) -> Unit = {},
+) {
+    if (payload.newExercise != null && choices.size >= 2) {
+        AdviceCard(
+            tone = Tone.INFO, icon = Icons.Filled.AddCircle, tag = "More work",
+            title = "${payload.group.label} is lagging", body = moreWorkChoiceLine(payload),
+            modifier = modifier.testTag("more-work-${advice.id}"),
+            secondaryAction = "Dismiss", onSecondary = onDismiss,
+        ) {
+            // Whichever is chosen, the body part's week is the same: each is added with the same sets.
+            Text(weeklyLine(payload), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                for (name in choices) {
+                    SecondaryButton(moreWorkChoiceButton(name), { onChoose(name) }, Modifier.fillMaxWidth(), compact = true)
+                }
+            }
+        }
+        return
+    }
     AdviceCard(
         tone = Tone.INFO, icon = Icons.Filled.AddCircle, tag = "More work",
         title = "${payload.group.label} is lagging", body = moreWorkLines(payload).joinToString("\n"),

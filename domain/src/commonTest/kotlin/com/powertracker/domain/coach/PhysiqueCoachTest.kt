@@ -385,6 +385,120 @@ class PhysiqueCoachTest {
         assertEquals(PlanChange(emptyList(), emptyList(), emptyList(), "Your plan has changed since; nothing was added", false), change)
     }
 
+    // ---- A selection to choose from (1.28) ----
+
+    /** A plan whose direct chest exercises are all at four sets: a chest card then adds an exercise (a fly beside the presses). */
+    private val chestFull by lazy { default3.map { if (PlanBuilder.mainGroup(exercises.getValue(it.exerciseId).muscles) == MuscleGroup.CHEST) it.copy(sets = 4) else it } }
+    private val chestNew by lazy { moreWork(outcome(chestFull, setOf(MuscleGroup.CHEST)).advice.single()) }
+
+    @Test
+    fun aCardThatAddsAnExerciseOffersASelection_theCoachsPickFirst() {
+        val choices = PhysiqueCoach.moreWorkChoices(traps, default3, exercises)
+        // The plan's equipment allows two trap exercises: both are offered.
+        assertEquals(listOf("Barbell shrug", "DB shrug"), choices)
+        val chestChoices = PhysiqueCoach.moreWorkChoices(chestNew, chestFull, exercises)
+        assertEquals("Cable crossover", chestChoices.first())
+        assertEquals(PhysiqueCoach.CHOICES, chestChoices.size, "$chestChoices")
+        assertEquals(chestChoices.distinct(), chestChoices)
+    }
+
+    @Test
+    fun aCardThatAddsSetsOffersNone() {
+        assertTrue(chest.addSets.isNotEmpty())
+        assertEquals(emptyList(), PhysiqueCoach.moreWorkChoices(chest, default3, exercises))
+    }
+
+    @Test
+    fun theSelectionIsEmptyOnceThePickIsInThePlanOrItsDayIsFull() {
+        assertEquals(emptyList(), PhysiqueCoach.moreWorkChoices(traps, default3 + item(100, FRIDAY, "Barbell shrug", 3, 8), exercises))
+        assertEquals(emptyList(), PhysiqueCoach.moreWorkChoices(traps, default3 + item(100, WEDNESDAY, "Cable crossover", 3, 9), exercises))
+    }
+
+    @Test
+    fun everyChoiceCanBeAdded_onTheCardsDay_withItsSetsAndReps_underTheCeiling() {
+        var cards = 0
+        for ((label, plan) in listOf("3 days" to default3, "4 days" to default4, "chest full" to chestFull)) for (group in MuscleGroup.entries) {
+            for (a in outcome(plan, setOf(group)).advice) {
+                val p = moreWork(a)
+                val new = p.newExercise ?: continue
+                cards++
+                val choices = PhysiqueCoach.moreWorkChoices(p, plan, exercises)
+                assertEquals(new.name, choices.first(), "$label $group: the pick leads $choices")
+                assertTrue(choices.size <= PhysiqueCoach.CHOICES, "$label $group: $choices")
+                assertEquals(choices.distinct(), choices, "$label $group")
+                val candidates = PhysiqueCoach.newExerciseCandidates(group, plan, exercises).map { it.name }
+                // Best first: the others in the candidates' own order.
+                assertEquals(choices.drop(1).sortedBy { candidates.indexOf(it) }, choices.drop(1), "$label $group")
+                for (choice in choices) {
+                    assertTrue(choice in candidates, "$label $group: $choice is a candidate")
+                    val change = PhysiqueCoach.applyMoreWork(p, plan, exercises, choice)
+                    assertEquals("Added $choice to ${PhysiqueCoach.dayName(new.weekday)}", change.message, "$label $group")
+                    assertEquals(listOf(choice), change.added.map { it.second }, "$label $group")
+                    val item = change.added.single().first
+                    assertEquals(listOf(new.weekday, new.sets, new.repsLow, new.repsHigh, new.rpe), listOf(item.weekday, item.sets, item.reps, item.repsHigh, item.targetRpe), "$label $group $choice")
+                    assertCeiling(plan, apply(change, plan), "$label $group $choice")
+                }
+            }
+        }
+        assertTrue(cards >= 5, "the fixtures give cards that add an exercise: $cards")
+    }
+
+    @Test
+    fun theSelectionPrefersVariety_aKindNotYetInItBeforeASecondOfTheSame() {
+        var seen = 0
+        for (plan in listOf(default3, default4, chestFull)) for (group in MuscleGroup.entries) for (a in outcome(plan, setOf(group)).advice) {
+            val p = moreWork(a)
+            if (p.newExercise == null) continue
+            val choices = PhysiqueCoach.moreWorkChoices(p, plan, exercises).map { Library.find(it)!! }
+            val fitting = PhysiqueCoach.newExerciseCandidates(group, plan, exercises).filter { c -> keepsCeiling(plan, plan + item(900, p.newExercise!!.weekday, c.name, 3, 99)) }
+            val kinds = fitting.map { kindOf(it) }.distinct().size
+            // As many different kinds as the list has room for and the candidates have.
+            assertEquals(minOf(choices.size, kinds), choices.map { kindOf(it) }.distinct().size, "$group: ${choices.map { it.name }}")
+            seen++
+        }
+        assertTrue(seen >= 5)
+    }
+
+    @Test
+    fun aChoiceTakesThePicksPlace_andOnlyOneOfThemIsAdded() {
+        val choices = PhysiqueCoach.moreWorkChoices(traps, default3, exercises)
+        val other = choices[1]
+        // The name is matched as the catalogue matches names, whatever its case.
+        val change = PhysiqueCoach.applyMoreWork(traps, default3, exercises, other.uppercase())
+        assertEquals("Added $other to Wednesday", change.message)
+        assertEquals(listOf(PlanItem(0, WEDNESDAY, 0, 3, 8, 8.0, 9, TrainingMode.BODYBUILDING, 12) to other), change.added)
+        assertEquals(emptyList(), change.updated)
+    }
+
+    @Test
+    fun aChoiceNoLongerOffered_addsNothing() {
+        val nothing = PlanChange(emptyList(), emptyList(), emptyList(), "Your plan has changed since; nothing was added", false)
+        // Never one of the list: an exercise for another body part.
+        assertEquals(nothing, PhysiqueCoach.applyMoreWork(traps, default3, exercises, "Cable crossover"))
+        // One of the list when the card was drawn, added to the plan before the tap.
+        val other = PhysiqueCoach.moreWorkChoices(traps, default3, exercises)[1]
+        val since = default3 + item(100, FRIDAY, other, 3, 8)
+        assertFalse(other in PhysiqueCoach.moreWorkChoices(traps, since, exercises))
+        assertEquals(nothing, PhysiqueCoach.applyMoreWork(traps, since, exercises, other))
+        // A card that adds sets takes no choice.
+        assertEquals(nothing, PhysiqueCoach.applyMoreWork(chest, default3, exercises, "Cable crossover"))
+    }
+
+    @Test
+    fun aChoiceThatWouldPassTheCeiling_isNotOffered() {
+        val offered = PhysiqueCoach.moreWorkChoices(traps, default3, exercises)
+        val now = PhysiqueCoach.weeklySets(default3, exercises, MuscleGroup.TRAPS)
+        // Another trap exercise, on another day, fills the week: the card's three sets fit at 17 a week and not at 18.
+        fun filled(to: Int) = default3 + item(200, FRIDAY, offered.last(), to - now, 60)
+        val room = filled(PhysiqueCoach.WEEKLY_CEILING - 3)
+        assertEquals(17, PhysiqueCoach.weeklySets(room, exercises, MuscleGroup.TRAPS))
+        assertEquals("Barbell shrug", PhysiqueCoach.moreWorkChoices(traps, room, exercises).first())
+        val full = filled(PhysiqueCoach.WEEKLY_CEILING - 2)
+        assertEquals(emptyList(), PhysiqueCoach.moreWorkChoices(traps, full, exercises))
+        assertFalse(PhysiqueCoach.applyMoreWork(traps, full, exercises, offered[1]).changed)
+        assertEquals(PhysiqueCoach.NOTHING_ADDED_PAST_CEILING, PhysiqueCoach.applyMoreWork(traps, full, exercises).message)
+    }
+
     @Test
     fun applyingTwiceChangesNothingTheSecondTime() {
         for (p in listOf(chest, traps)) {
