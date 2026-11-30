@@ -67,6 +67,8 @@ import com.powertracker.domain.stack.PlateStack
 import com.powertracker.ui.components.formatLoad
 import com.powertracker.ui.components.CoachSuggestion
 import com.powertracker.ui.components.Eyebrow
+import com.powertracker.ui.components.WEIGHT_HELD
+import com.powertracker.ui.components.injuryMark
 import com.powertracker.ui.plan.supersetTag
 import com.powertracker.ui.components.PastSets
 import com.powertracker.ui.components.Pill
@@ -91,6 +93,7 @@ import com.powertracker.ui.theme.LocalMotion
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
 import com.powertracker.ui.theme.Tone
+import com.powertracker.ui.theme.color
 import kotlin.math.roundToLong
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.powertracker.ui.components.pressScale
@@ -343,6 +346,11 @@ private fun ColumnScope.CardContent(
             GuideAndMenu(item.exercise.name, onSkipToday, onSwapToday, onOpenHistory, onCountPlates, item.singleSided, onToggleSingleSided, stacked)
         }
     }
+
+        // 1.29: it loads a joint marked as injured: said under the name, with what the coach does about it.
+        if (item.injured.isNotEmpty()) {
+            Text("${injuryMark(item.injured)} · $WEIGHT_HELD", style = MaterialTheme.typography.labelMedium, color = Tone.WARNING.color())
+        }
 
         item.suggestion?.let { advice ->
             val target = advice.payload as? AdvicePayload.Target ?: return@let
@@ -788,6 +796,8 @@ fun ExerciseRow(
                 ) {
                     item.planned?.let { Text(planText(it), style = MaterialTheme.typography.headlineSmall, color = scheme.onSurfaceVariant, maxLines = 1) }
                     item.superset?.let { Pill(supersetTag(it.half)) }
+                    // 1.29: it loads a joint marked as injured.
+                    if (item.injured.isNotEmpty()) Pill(injuryMark(item.injured), tone = Tone.WARNING)
                     when {
                         item.isComplete -> Pill("Done", tone = Tone.SUCCESS, icon = Icons.Filled.Check)
                         item.sets.isNotEmpty() && item.targetSets != null -> Pill("${item.sets.size} of ${item.targetSets}")

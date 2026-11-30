@@ -23,6 +23,7 @@ import com.powertracker.data.AdviceRepository
 import com.powertracker.data.SettingsRepository
 import com.powertracker.data.TrainingRepository
 import com.powertracker.platform.systemToday
+import com.powertracker.domain.injury.Joint
 import com.powertracker.ui.components.EmptyState
 import com.powertracker.ui.components.ScreenHeader
 import com.powertracker.ui.theme.Space
@@ -56,7 +57,7 @@ fun CoachScreen(
     }
     CoachContent(
         state, onApply = viewModel::apply, onDismiss = viewModel::dismiss, snackbar = snackbar,
-        onSwap = viewModel::swap, onCheckIn = onCheckIn,
+        onSwap = viewModel::swap, onCheckIn = onCheckIn, onHealed = viewModel::healed,
         onResumePlan = viewModel::answerWelcomeBack,
         onGoalsChanged = {
             viewModel.answerWelcomeBack()
@@ -76,6 +77,8 @@ fun CoachContent(
     onGoalsChanged: () -> Unit = {},
     onSwap: (adviceId: Long, choice: String) -> Unit = { _, _ -> },
     onCheckIn: () -> Unit = {},
+    /** 1.29: takes the mark off a joint marked as injured. */
+    onHealed: (Joint) -> Unit = {},
 ) {
     val count = state.cards.size
     val eyebrow = when {
@@ -100,8 +103,12 @@ fun CoachContent(
             if (!state.loading && state.checkInDue) {
                 item(key = "check-in-due") { CheckInDueCard(onCheckIn, slidingItem()) }
             }
-            // The due card is something to do, so the feed is not "empty" beside it.
-            if (!state.loading && state.cards.isEmpty() && !state.checkInDue) {
+            // 1.29: what the coach is working around, over its advice.
+            if (!state.loading) {
+                items(state.injuries, key = { "injury-${it.joint.name}" }) { note -> InjuryCard(note, { onHealed(note.joint) }, slidingItem()) }
+            }
+            // The due card is something to do, so the feed is not "empty" beside it; nor is it beside an injury's card.
+            if (!state.loading && state.cards.isEmpty() && !state.checkInDue && state.injuries.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
                         Icons.Filled.Bolt,

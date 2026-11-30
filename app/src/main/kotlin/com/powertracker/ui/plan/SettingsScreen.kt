@@ -43,6 +43,11 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.FlowRow
+import com.powertracker.data.AdviceRepository
+import com.powertracker.data.setInjury
+import com.powertracker.domain.injury.Joint
+import com.powertracker.ui.library.SAVE_FAILED
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -124,6 +129,17 @@ private val REST_ALERT_LABELS = listOf(
     RestAlert.OFF to "Off",
 )
 
+/** Settings' section for the body parts to work around (1.29). */
+const val INJURIES_SECTION = "Injuries"
+
+/** How the group of chips is spoken. */
+const val INJURIES_GROUP = "Injured body parts"
+
+/** Under the injury chips: what marking one does, and what it does not. The web app's words; the last sentence is the form guides' own. */
+const val INJURIES_NOTE =
+    "Mark a body part you need to work around. The coach stops raising the weight on exercises that load it, marks them on Today and Plan, " +
+        "and suggests none of them. This is not medical advice: for an injury, check with a doctor or physiotherapist."
+
 @Composable
 fun SettingsScreen(
     settingsRepo: SettingsRepository,
@@ -132,6 +148,8 @@ fun SettingsScreen(
     today: () -> LocalDate = ::systemToday,
     now: () -> Long = System::currentTimeMillis,
     onOpenGuide: () -> Unit = {},
+    /** 1.29: with it, Settings has its Injuries section: marking a joint forgets today's open targets ([setInjury]). */
+    advice: AdviceRepository? = null,
 ) {
     val settings by settingsRepo.settings.collectAsState(initial = AppSettings())
     val scope = rememberCoroutineScope()
@@ -198,6 +216,13 @@ fun SettingsScreen(
         // Not a plain copy: switching sides dates the side left and, the first time, copies the training days.
         onTrainingMode = { mode -> scope.launch { settingsRepo.setTrainingMode(mode, today()) } },
         onOpenGuide = onOpenGuide,
+        onInjury = advice?.let { repository ->
+            { joint, injured ->
+                scope.launch {
+                    if (runCatching { setInjury(settingsRepo, repository, joint, injured, today()) }.isFailure) snackbar.showSnackbar(SAVE_FAILED)
+                }
+            }
+        },
     )
 
     pendingRestore?.let { pending ->
@@ -267,6 +292,8 @@ fun SettingsContent(
     versionName: String = BuildConfig.VERSION_NAME,
     onTrainingMode: (TrainingMode) -> Unit = {},
     onOpenGuide: () -> Unit = {},
+    /** 1.29: marks a joint as injured, or takes the mark off. Without it the Injuries section is not drawn. */
+    onInjury: ((Joint, Boolean) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     // While a mode switch animation runs, the rows are the side the theme shows (it lags the stored side until the
@@ -351,6 +378,22 @@ fun SettingsContent(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+
+            if (onInjury != null) {
+                // 1.29: the body parts to work around. The coach holds the weight on what loads one and suggests none of it.
+                SectionHeader(INJURIES_SECTION, Modifier.padding(top = Space.m))
+                PtCard(Modifier.modeSwitchElement(), contentPadding = PaddingValues(horizontal = Space.m, vertical = Space.s)) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().semantics { contentDescription = INJURIES_GROUP },
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        for (joint in Joint.entries) {
+                            ChoiceChip(joint.label, selected = joint in settings.injured, onClick = { onInjury(joint, joint !in settings.injured) }, modifier = Modifier.testTag("injury-${joint.name}"))
+                        }
+                    }
+                    Text(INJURIES_NOTE, style = MaterialTheme.typography.bodySmall, color = PowertrackerTheme.colors.muted)
                 }
             }
 

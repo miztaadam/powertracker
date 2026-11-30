@@ -3,6 +3,8 @@ package com.powertracker.ui.coach
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.filled.HealthAndSafety
+import com.powertracker.domain.injury.Joint
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingFlat
 import androidx.compose.material.icons.filled.AddCircle
@@ -178,3 +180,46 @@ fun SwapCard(advice: Advice, payload: AdvicePayload.Swap, onSwap: (String) -> Un
         }
     }
 }
+
+// ---- working around an injury (1.29); the web app's Coach uses the same words ----
+
+/** "Squat", "Squat and Leg press", "Squat, Leg press and Lunge". */
+private fun listed(names: List<String>): String =
+    if (names.size <= 1) names.firstOrNull().orEmpty() else "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
+
+/** The line every injury card ends with: the form guides' own advice. */
+const val INJURY_ADVICE = "For an injury, check with a doctor or physiotherapist."
+
+/** "Working around your lower back". */
+fun injuryTitle(note: InjuryNote): String = "Working around your ${note.joint.label.lowercase()}"
+
+/** What an injury card says of the plan: which exercises load the joint, and what the coach does about it. */
+fun injuryBody(note: InjuryNote): String {
+    val n = note.affected.size
+    if (n == 0) return "Nothing in your plan on this side loads it. The coach suggests nothing that does. $INJURY_ADVICE"
+    val load = if (n == 1) "${note.affected.single()} loads it" else "$n exercises in your plan load it: ${listed(note.affected)}"
+    val held = if (n == 1) "Its weight is held" else "Their weight is held"
+    val swap = if (note.swappable > 0) " To swap one, open its ⋮ menu on Plan." else ""
+    return "$load. $held, and the coach suggests nothing that loads it.$swap $INJURY_ADVICE"
+}
+
+/** The message after Healed: "Ankle is no longer marked as injured". */
+fun healedMessage(joint: Joint): String = "${joint.label} is no longer marked as injured"
+
+/** The button that takes an injury's mark off. */
+const val HEALED = "Healed"
+
+/**
+ * A joint marked as injured, over the advice: what in the plan loads it and what the coach does about it. It is no
+ * suggestion (the count over the feed leaves it out) and has no Dismiss: [HEALED] takes the mark off.
+ */
+@Composable
+fun InjuryCard(note: InjuryNote, onHealed: () -> Unit, modifier: Modifier = Modifier) {
+    AdviceCard(
+        tone = Tone.WARNING, icon = Icons.Filled.HealthAndSafety, tag = "Injury",
+        title = injuryTitle(note), body = injuryBody(note),
+        modifier = modifier.testTag("injury-${note.joint.name}"),
+        secondaryAction = HEALED, onSecondary = onHealed,
+    )
+}
+

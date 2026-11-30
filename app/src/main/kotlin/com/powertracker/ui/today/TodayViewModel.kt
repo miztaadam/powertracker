@@ -39,6 +39,8 @@ import com.powertracker.domain.model.PlanItem
 import com.powertracker.domain.model.Skip
 import com.powertracker.domain.model.SkipReason
 import com.powertracker.domain.model.TrainingHistory
+import com.powertracker.domain.injury.Joint
+import com.powertracker.domain.injury.JointLoad
 import com.powertracker.domain.model.TrainingMode
 import com.powertracker.domain.plan.SupersetHalf
 import com.powertracker.domain.plan.SupersetStep
@@ -126,6 +128,11 @@ data class TodayItem(
     val singleSided: Boolean = false,
     /** 1.25: the right side just logged for the current set while waiting for the left side; null before right is logged. */
     val pendingRight: com.powertracker.domain.model.SideLog? = null,
+    /**
+     * 1.29: the joints, among those marked as injured, that this exercise loads, in the joints' own order; empty for
+     * none. The card and the folded row mark it, and the coach holds its weight.
+     */
+    val injured: List<Joint> = emptyList(),
 ) {
     val logged: List<LoggedSet> get() = sets.map { it.set }
     val isComplete: Boolean get() = targetSets != null && sets.size >= targetSets
@@ -505,7 +512,7 @@ class TodayViewModel(
             val kept = (l.editors[exercise.id] ?: l.editors[standInOf[exercise.id]])?.takeIf { it.unit == unit }
             val editor = kept ?: when {
                 lastToday != null -> SetEditor(lastToday.weightKg, lastToday.reps, lastToday.rpe ?: rpe, unit)
-                applied != null -> SetEditor(applied.weightKg, appliedReps(applied, plan, d.history, sets.size + 1, d.skips), applied.rpe, unit)
+                applied != null -> SetEditor(applied.weightKg, appliedReps(applied, plan, d.history, sets.size + 1, d.skips, d.settings.injured), applied.rpe, unit)
                 else -> SetEditor(top?.weightKg, plan?.reps ?: top?.reps ?: DEFAULT_REPS, rpe, unit)
             }
             val warmUpOpen = sets.isEmpty() && exercise.id !in l.warmUpOver && standInOf[exercise.id]?.let { it in l.warmUpOver } != true
@@ -529,6 +536,7 @@ class TodayViewModel(
                 singleSidedOffered = com.powertracker.domain.unilateral.SingleSided.offered(exercise),
                 singleSided = com.powertracker.domain.unilateral.SingleSided.active(exercise),
                 pendingRight = l.pendingRights[exercise.id] ?: l.pendingRights[standInOf[exercise.id]],
+                injured = JointLoad.loaded(exercise, d.settings.injured),
             )
         }
 
@@ -587,8 +595,8 @@ class TodayViewModel(
      * The reps a target puts in the field: for a range, the reps to beat for [setNumber]; else the target's. [skips] are
      * every stored skip: under a pain hold the aim is not reset to the low end of the range.
      */
-    private fun appliedReps(target: AdvicePayload.Target, plan: PlanItem?, history: TrainingHistory, setNumber: Int, skips: List<Skip>): Int =
-        if (target.repsHigh != null && plan != null) BodybuildingCoach.repsToBeat(plan, history, setNumber, date, skips) else target.reps
+    private fun appliedReps(target: AdvicePayload.Target, plan: PlanItem?, history: TrainingHistory, setNumber: Int, skips: List<Skip>, injured: Set<Joint>): Int =
+        if (target.repsHigh != null && plan != null) BodybuildingCoach.repsToBeat(plan, history, setNumber, date, skips, injured) else target.reps
 
     private suspend fun loaded(): TodayState = state.first { !it.loading }
 
@@ -852,7 +860,7 @@ class TodayViewModel(
                 val target = item.suggestion ?: return@launch
                 val payload = target.payload as? AdvicePayload.Target ?: return@launch
                 // A range target fills the reps to beat for the set about to be done (bodybuilding mode spec §5.3).
-                val reps = appliedReps(payload, item.planned, training.history().first(), item.sets.size + 1, training.skips().first())
+                val reps = appliedReps(payload, item.planned, training.history().first(), item.sets.size + 1, training.skips().first(), settings.settings.first().injured)
                 // Status first: if storing it fails, the editor keeps its numbers and the chip stays.
                 advice.setStatus(adviceId, AdviceStatus.APPLIED)
                 edit(payload.exerciseId, SetEditor(payload.weightKg, reps, payload.rpe, payload.unit))

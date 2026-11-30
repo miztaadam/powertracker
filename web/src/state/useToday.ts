@@ -684,7 +684,7 @@ function build(d: Stored, l: Local): Pick<TodayState, 'sessionId' | 'items' | 'e
     const open = newest?.status === 'OPEN' ? newest : undefined
     // On the bodybuilding side Apply fills in the reps to beat for the set about to be logged. Under a pain hold the aim is
     // not reset to the low end of the range, so the skips go too.
-    const applyReps = open && plan && jsSkips ? grit.repsToBeatWithSkips(planItemToJs(plan), d.history, sets.length + 1, d.date, jsSkips) : (open?.target.reps ?? 0)
+    const applyReps = open && plan && jsSkips ? grit.repsToBeatWithSkips(planItemToJs(plan), d.history, sets.length + 1, d.date, jsSkips, d.settings.injured) : (open?.target.reps ?? 0)
     return {
       exercise,
       planned: plan,
