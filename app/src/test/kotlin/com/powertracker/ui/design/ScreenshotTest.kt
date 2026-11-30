@@ -200,6 +200,10 @@ class ScreenshotTest {
     @Config(qualifiers = "w412dp-h1150dp-xhdpi")
     fun coachCheckIn() = render("coach-checkin-bodybuilding", Tab.COACH, TrainingMode.BODYBUILDING) { CoachCheckInShowcase() }
 
+    // 1.28: a lagging body part's card with a selection of exercises to add.
+    @Test
+    fun coachChoice() = render("coach-choice-bodybuilding", Tab.COACH, TrainingMode.BODYBUILDING) { CoachChoiceShowcase() }
+
     // The bodybuilding side's plan builder (stage 2): its four steps.
     @Test
     fun planBuilderDays() = render("plan-builder-days-bodybuilding", null, TrainingMode.BODYBUILDING) { PlanBuilderShowcase(BuilderStep.DAYS) }

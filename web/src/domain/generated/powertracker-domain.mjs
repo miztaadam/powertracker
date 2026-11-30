@@ -4836,31 +4836,68 @@ protoOf(PhysiqueCoach).g1u = function (payload, plan, exercises) {
   var _iterator__ex2g4s_6 = rest.j();
   while (_iterator__ex2g4s_6.k()) {
     var e_0 = _iterator__ex2g4s_6.l();
+    var tmp_9;
     if (chosen.o() < 3 && !chosen.r(e_0)) {
+      var tmp$ret$17;
+      $l$block_7: {
+        // Inline function 'kotlin.collections.none' call
+        var tmp_10;
+        if (isInterface(chosen, Collection)) {
+          tmp_10 = chosen.m();
+        } else {
+          tmp_10 = false;
+        }
+        if (tmp_10) {
+          tmp$ret$17 = true;
+          break $l$block_7;
+        }
+        var _iterator__ex2g4s_7 = chosen.j();
+        while (_iterator__ex2g4s_7.k()) {
+          var element_5 = _iterator__ex2g4s_7.l();
+          if (equals(firstOrNull(element_5.f1s_1), firstOrNull(e_0.f1s_1))) {
+            tmp$ret$17 = false;
+            break $l$block_7;
+          }
+        }
+        tmp$ret$17 = true;
+      }
+      tmp_9 = tmp$ret$17;
+    } else {
+      tmp_9 = false;
+    }
+    if (tmp_9) {
       // Inline function 'kotlin.collections.plusAssign' call
       chosen.i(e_0);
     }
   }
-  var tmp_9 = listOf_0(pick);
+  var _iterator__ex2g4s_8 = rest.j();
+  while (_iterator__ex2g4s_8.k()) {
+    var e_1 = _iterator__ex2g4s_8.l();
+    if (chosen.o() < 3 && !chosen.r(e_1)) {
+      // Inline function 'kotlin.collections.plusAssign' call
+      chosen.i(e_1);
+    }
+  }
+  var tmp_11 = listOf_0(pick);
   // Inline function 'kotlin.collections.filter' call
   // Inline function 'kotlin.collections.filterTo' call
   var destination_1 = ArrayList_init_$Create$();
-  var _iterator__ex2g4s_7 = rest.j();
-  while (_iterator__ex2g4s_7.k()) {
-    var element_5 = _iterator__ex2g4s_7.l();
-    if (chosen.r(element_5)) {
-      destination_1.i(element_5);
+  var _iterator__ex2g4s_9 = rest.j();
+  while (_iterator__ex2g4s_9.k()) {
+    var element_6 = _iterator__ex2g4s_9.l();
+    if (chosen.r(element_6)) {
+      destination_1.i(element_6);
     }
   }
   // Inline function 'kotlin.collections.map' call
-  var this_0 = plus(tmp_9, destination_1);
+  var this_0 = plus(tmp_11, destination_1);
   // Inline function 'kotlin.collections.mapTo' call
   var destination_2 = ArrayList_init_$Create$_0(collectionSizeOrDefault(this_0, 10));
-  var _iterator__ex2g4s_8 = this_0.j();
-  while (_iterator__ex2g4s_8.k()) {
-    var item = _iterator__ex2g4s_8.l();
-    var tmp$ret$23 = item.c1s_1;
-    destination_2.i(tmp$ret$23);
+  var _iterator__ex2g4s_10 = this_0.j();
+  while (_iterator__ex2g4s_10.k()) {
+    var item = _iterator__ex2g4s_10.l();
+    var tmp$ret$26 = item.c1s_1;
+    destination_2.i(tmp$ret$26);
   }
   return destination_2;
 };

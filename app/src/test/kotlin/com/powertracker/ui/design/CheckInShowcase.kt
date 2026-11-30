@@ -7,6 +7,7 @@ import com.powertracker.domain.library.MuscleGroup
 import com.powertracker.domain.model.Advice
 import com.powertracker.domain.model.AdvicePayload
 import com.powertracker.domain.model.AdviceType
+import com.powertracker.domain.model.NewExercise
 import com.powertracker.domain.model.SetAddition
 import com.powertracker.domain.model.TrainingMode
 import com.powertracker.ui.checkin.CheckInActions
@@ -71,4 +72,18 @@ fun CoachCheckInShowcase() {
         ),
     )
     CoachContent(CoachState(loading = false, cards = cards, checkInDue = true), onApply = {}, onDismiss = {})
+}
+
+/**
+ * Coach with a lagging body part's selection (1.28): where the card adds an exercise and more than one fits, it lists
+ * them, the coach's pick first, and the one tapped is added.
+ */
+@Composable
+fun CoachChoiceShowcase() {
+    val moreWork = AdvicePayload.MoreWork(MuscleGroup.SIDE_DELTS, emptyList(), NewExercise(DayOfWeek.WEDNESDAY, "Lateral raise", 3, 8, 12, 8.0), 0, 3)
+    val card = CoachCard(
+        Advice(AdviceType.MORE_WORK, null, SHOWCASE_DATE, "You marked side delts as lagging.", 0, moreWork, id = 1, mode = TrainingMode.BODYBUILDING),
+        CardDetail.MoreWork(moreWork, listOf("Lateral raise", "Cable lateral raise", "Seated lateral raise")),
+    )
+    CoachContent(CoachState(loading = false, cards = listOf(card)), onApply = {}, onDismiss = {})
 }

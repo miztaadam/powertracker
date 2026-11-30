@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { GritDomain } from '../src/domain/generated/powertracker-domain.mjs'
 import { openOnWednesday, pastTheTapWindow, readAllTables, repsField, rpeField, tabBar, weightField } from './helpers'
+import { wrongHere } from './narrowChecks'
 
 // The bodybuilding side's screens (bodybuilding mode spec §7.3 to §7.7) with a sample story like the owner's mockup
 // (column C of .superpowers/brainstorm/bodybuilding/bodybuilding-look-*.png): Wednesday 11 November, incline dumbbell
@@ -340,8 +341,10 @@ for (const scheme of ['dark', 'light'] as const) {
       await seedStory(page, { checkInDue: true })
       await expect(page.getByRole('heading', { name: 'Time for your check-in' })).toBeVisible()
       const more = page.locator('.gr-card', { has: page.getByRole('heading', { name: 'Side delts is lagging' }) })
-      await expect(more.getByText('Add Lateral raise on Wednesday, 3 × 8–12 @ 8')).toBeVisible()
+      // 1.28: a selection to choose from, the coach's pick first, each added on that day with those numbers.
+      await expect(more.getByText('Add one of these on Wednesday, 3 × 8–12 @ 8')).toBeVisible()
       await expect(more.getByText('Side delts: 0 → 3 sets a week')).toBeVisible()
+      await expect(more.getByRole('button')).toHaveText(['Add Lateral raise', 'Add Cable lateral raise', 'Add Seated lateral raise', 'Dismiss'])
       const stuck = page.locator('.gr-card', { has: page.getByRole('heading', { name: "Cable crossover hasn't moved in 3 weeks" }) })
       await expect(stuck.getByText('Same weight and no more reps since 14 Oct. Another exercise for chest can get it moving.')).toBeVisible()
       await expect(stuck.getByRole('button')).toHaveText(['Swap for DB fly', 'Swap for Seated cable fly', 'Swap for Incline DB fly', 'Dismiss'])
@@ -778,6 +781,36 @@ test('a check-in story: build a plan, train four weeks, check in, apply the coac
   await expect(row('Quads')).toContainText('Growing well')
   await expect(row('Lats')).toContainText('On track')
   await expect(page.getByText('Your first check-in is four weeks after your first bodybuilding session. You can check in any time.')).toHaveCount(0)
+})
+
+// 1.28: a lagging body part's card that adds an exercise offers a selection; the one tapped is added, the others are not.
+test('coach: one of a lagging body part\'s selection is added to the plan, on the card\'s day', async ({ page }) => {
+  await openOnWednesday(page, '#/coach')
+  await seedStory(page, { checkInDue: true })
+  const more = page.locator('.gr-card', { has: page.getByRole('heading', { name: 'Side delts is lagging' }) })
+  await more.getByRole('button', { name: 'Add Cable lateral raise' }).click()
+  await expect(page.getByText('Added Cable lateral raise to Wednesday')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Side delts is lagging' })).toHaveCount(0)
+
+  await tabBar(page).getByRole('link', { name: 'Plan' }).click()
+  const wednesday = page.getByRole('region', { name: 'Wednesday' })
+  await expect(wednesday.getByRole('listitem', { name: 'Cable lateral raise  3 × 8–12 @ 8' })).toBeVisible()
+  // The coach's own pick and the third were not added.
+  await expect(page.getByRole('listitem', { name: /^Lateral raise / })).toHaveCount(0)
+  await expect(page.getByRole('listitem', { name: /^Seated lateral raise / })).toHaveCount(0)
+})
+
+test.describe('the selection at 320 px and 200 % text', () => {
+  test.use({ viewport: { width: 160, height: 284 } })
+
+  test('each exercise is a whole button and nothing is cut', async ({ page }) => {
+    await openOnWednesday(page, '#/coach')
+    await seedStory(page, { checkInDue: true })
+    const more = page.locator('.gr-card', { has: page.getByRole('heading', { name: 'Side delts is lagging' }) })
+    await expect(more.getByRole('button')).toHaveText(['Add Lateral raise', 'Add Cable lateral raise', 'Add Seated lateral raise', 'Dismiss'])
+    await more.scrollIntoViewIfNeeded()
+    expect(await wrongHere(page)).toEqual([])
+  })
 })
 
 test('the check-in: the browser’s Back from step 1 leaves for where it was opened', async ({ page }) => {

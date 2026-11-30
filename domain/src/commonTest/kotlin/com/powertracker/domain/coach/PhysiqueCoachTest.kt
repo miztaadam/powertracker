@@ -454,6 +454,12 @@ class PhysiqueCoachTest {
             val kinds = fitting.map { kindOf(it) }.distinct().size
             // As many different kinds as the list has room for and the candidates have.
             assertEquals(minOf(choices.size, kinds), choices.map { kindOf(it) }.distinct().size, "$group: ${choices.map { it.name }}")
+            // And where the kinds run out, a first piece of equipment not yet in the list before a second of the same:
+            // no candidate left out uses equipment the list lacks while the list holds two of one kind on one equipment.
+            val firsts = choices.map { it.equipment.first() }
+            val repeats = choices.groupBy { kindOf(it) to it.equipment.first() }.values.any { it.size > 1 }
+            val missed = (fitting + Library.find(p.newExercise!!.name)!!).filter { it !in choices }.any { c -> c.equipment.first() !in firsts && choices.any { kindOf(it) == kindOf(c) } }
+            assertFalse(repeats && missed && choices.size == PhysiqueCoach.CHOICES, "$group: ${choices.map { it.name to it.equipment.first() }}")
             seen++
         }
         assertTrue(seen >= 5)

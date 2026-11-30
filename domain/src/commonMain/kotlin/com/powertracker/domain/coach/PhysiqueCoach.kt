@@ -437,8 +437,10 @@ object PhysiqueCoach {
      * Each is one [applyMoreWork] would take on the bodybuilding side of [plan] as it is now: a new-exercise candidate
      * for the lagging group ([newExerciseCandidates]: an accessory for that body part, not in the plan, done with
      * equipment the plan already uses) that keeps every group it works at the weekly ceiling or under. The coach's own
-     * pick always comes first, candidate today or not. The others are taken for variety: first those that work the body
-     * part in a way no exercise chosen so far does (a fly beside a press), then the rest, each in the candidates' order.
+     * pick always comes first, candidate today or not. The others are taken for variety:
+     * first those that work the body part in a way no exercise chosen so far does (a fly beside a press), then those
+     * done with a first piece of equipment none chosen so far uses (a cable beside a dumbbell), then the rest; each
+     * pass in the candidates' order, and the list in that order after the pick.
      *
      * The list is worked out when the card is drawn and is stored nowhere, so a card made before 1.28 offers it too, and
      * no stored data or backup changes. It follows the plan: an exercise added since is no longer offered.
@@ -456,6 +458,7 @@ object PhysiqueCoach {
         val chosen = mutableListOf(pick)
         val rest = fitting.filter { it.name != pick.name }
         for (e in rest) if (chosen.size < CHOICES && chosen.none { kindOf(it) == kindOf(e) }) chosen += e
+        for (e in rest) if (chosen.size < CHOICES && e !in chosen && chosen.none { it.equipment.firstOrNull() == e.equipment.firstOrNull() }) chosen += e
         for (e in rest) if (chosen.size < CHOICES && e !in chosen) chosen += e
         // Best first: the pick, then the others as the candidates rank them.
         return (listOf(pick) + rest.filter { it in chosen }).map { it.name }
