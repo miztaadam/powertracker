@@ -445,7 +445,7 @@ async function readFinished(db: GritDb, date: string): Promise<FinishSummary | n
   }
 }
 
-const coachSettings = (s: AppSettings) => new JsCoachSettings(s.defaultRpe, s.changePlates)
+const coachSettings = (s: AppSettings) => new JsCoachSettings(s.defaultRpe, s.changePlates, s.injured)
 
 const withoutId = (row: AdviceRow): AdviceRow => {
   const { id: _id, ...rest } = row

@@ -62,6 +62,11 @@ export type BackupSettings = {
   /** epochDay, or null until the side is first left. */
   powerliftingLeftOn?: number | null
   bodybuildingLeftOn?: number | null
+  /**
+   * 1.29, with no new backup version: the `Joint` names marked as injured. Written only when there are any, so a lifter
+   * with none has the file there was before; an older app ignores the key, as any setting it does not know.
+   */
+  injured?: string[]
 }
 
 export type ExerciseDto = {

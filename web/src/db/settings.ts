@@ -1,5 +1,12 @@
+import { grit } from '../domain'
 import type { GritDb } from './db'
 import { TRAINING_MODES, type KeyValueRow, type TrainingMode } from './schema'
+
+/** The names of the joints a lifter can mark as injured (1.29), in the order to list them (the domain's `Joint`). */
+export const JOINT_NAMES: readonly string[] = grit.joints().map((j) => j.name)
+
+/** `names` as joints this app knows, each once, in the joints' own order. A name from a later app is left out. */
+export const knownJoints = (names: readonly unknown[]): string[] => JOINT_NAMES.filter((j) => names.includes(j))
 
 export type AppSettings = {
   changePlates: boolean
@@ -30,6 +37,11 @@ export type AppSettings = {
    * on, its default.
    */
   vibrateOnTaps: boolean
+  /**
+   * The joints the lifter has marked as injured (1.29), by the domain's `Joint` name, for the coach to work around. In
+   * the backup; an older app ignores it.
+   */
+  injured: string[]
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -48,10 +60,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   powerliftingLeftOn: null,
   bodybuildingLeftOn: null,
   vibrateOnTaps: true,
+  injured: [],
 }
 
 /** The two lists, copied, so a caller changing one never changes the defaults or the stored copy it was read from. */
-const withOwnLists = (s: AppSettings): AppSettings => ({ ...s, trainingDays: [...s.trainingDays], bodybuildingTrainingDays: [...s.bodybuildingTrainingDays] })
+const withOwnLists = (s: AppSettings): AppSettings => ({ ...s, trainingDays: [...s.trainingDays], bodybuildingTrainingDays: [...s.bodybuildingTrainingDays], injured: [...s.injured] })
 
 /** Stored values of the wrong type fall back to the default. `null` defaults accept string or null. */
 function sameKind(value: unknown, def: unknown): boolean {
@@ -64,7 +77,10 @@ function sameKind(value: unknown, def: unknown): boolean {
 export function settingsFromRows(rows: KeyValueRow[]): AppSettings {
   const merged: Record<string, unknown> = withOwnLists(DEFAULT_SETTINGS)
   for (const r of rows) {
-    if (r.key in DEFAULT_SETTINGS && sameKind(r.value, DEFAULT_SETTINGS[r.key as keyof AppSettings])) {
+    // The injured joints are names, not numbers: kept only where this app knows the joint.
+    if (r.key === 'injured') {
+      if (Array.isArray(r.value)) merged.injured = knownJoints(r.value)
+    } else if (r.key in DEFAULT_SETTINGS && sameKind(r.value, DEFAULT_SETTINGS[r.key as keyof AppSettings])) {
       merged[r.key] = r.value
     }
   }
@@ -103,6 +119,12 @@ export function withTrainingDayToggled(settings: AppSettings, day: number): AppS
   const key = settings.trainingMode === 'BODYBUILDING' ? 'bodybuildingTrainingDays' : 'trainingDays'
   const days = settings[key]
   return { ...settings, [key]: days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b) }
+}
+
+/** `joint` (a `Joint` name) marked as injured, or no longer; kept in the joints' own order. */
+export function withInjury(settings: AppSettings, joint: string, injured: boolean): AppSettings {
+  const names = injured ? [...settings.injured, joint] : settings.injured.filter((j) => j !== joint)
+  return { ...settings, injured: knownJoints(names) }
 }
 
 const LEFT_ON = { POWERLIFTING: 'powerliftingLeftOn', BODYBUILDING: 'bodybuildingLeftOn' } as const
