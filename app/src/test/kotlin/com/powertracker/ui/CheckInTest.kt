@@ -336,6 +336,69 @@ class CheckInTest {
         assertEquals(2, item.order)
     }
 
+    // ---- a selection to choose from (1.28) ----
+
+    private fun choicesOf(vm: CoachViewModel) = (vm.state.value.cards.single().detail as CardDetail.MoreWork).choices
+
+    @Test
+    fun moreWork_aNewExercise_offersASelection_andTheOneChosenIsAdded_inThePicksPlace() {
+        standardPlan()
+        runBlocking { advice.insert(listOf(moreWork(MuscleGroup.CHEST, emptyList(), NewExercise(DayOfWeek.WEDNESDAY, "Pec deck", 3, 8, 12, 8.0), 6, 9))) }
+        val vm = coachVm()
+        val card = vm.await { it.cards.isNotEmpty() }.cards.single()
+        val choices = choicesOf(vm)
+        // The coach's pick first, then others for the chest that the plan's equipment allows; nothing already planned.
+        assertEquals("Pec deck", choices.first())
+        assertTrue("$choices", choices.size in 2..3 && choices.distinct() == choices && "DB press" !in choices)
+        val messages = mutableListOf<String>()
+        collectors.launch { vm.messages.collect { messages += it } }
+        val other = choices[1]
+
+        vm.swap(card.advice.id, other)
+        await("message") { messages.isNotEmpty() }
+
+        assertEquals("Added $other to Wednesday", messages.single())
+        assertEquals(DayOfWeek.WEDNESDAY to (other to 3), bbPlan().last())
+        assertTrue(bbPlan().none { it.second.first == "Pec deck" })
+        val item = runBlocking { training.plan(BODYBUILDING).first() }.last()
+        assertEquals(8 to 12, item.reps to item.repsHigh)
+        assertEquals(AdviceStatus.APPLIED, runBlocking { advice.all() }.single().status)
+        vm.await { it.cards.isEmpty() }
+    }
+
+    @Test
+    fun moreWork_aChoiceNoLongerOffered_addsNothing_andTheCardStays() {
+        standardPlan()
+        runBlocking { advice.insert(listOf(moreWork(MuscleGroup.CHEST, emptyList(), NewExercise(DayOfWeek.WEDNESDAY, "Pec deck", 3, 8, 12, 8.0), 6, 9))) }
+        val vm = coachVm()
+        val card = vm.await { it.cards.isNotEmpty() }.cards.single()
+        val other = choicesOf(vm)[1]
+        // The lifter adds that exercise on the Plan tab before the tap lands.
+        plan(other, DayOfWeek.MONDAY, 3)
+        val before = bbPlan()
+        val messages = mutableListOf<String>()
+        collectors.launch { vm.messages.collect { messages += it } }
+
+        vm.swap(card.advice.id, other)
+        await("message") { messages.isNotEmpty() }
+
+        assertEquals("Your plan has changed since; nothing was added", messages.single())
+        assertEquals(before, bbPlan())
+        assertEquals(AdviceStatus.OPEN, runBlocking { advice.all() }.single().status)
+        // The card is back, and its selection no longer has the exercise.
+        vm.await { s -> s.cards.size == 1 && other !in (s.cards.single().detail as CardDetail.MoreWork).choices }
+    }
+
+    @Test
+    fun moreWork_addingSets_hasNoSelection() {
+        standardPlan()
+        val press = id("DB press")
+        runBlocking { advice.insert(listOf(moreWork(MuscleGroup.CHEST, listOf(SetAddition(DayOfWeek.MONDAY, press, "DB press", 3, 4)), null, 6, 7))) }
+        val vm = coachVm()
+        vm.await { it.cards.isNotEmpty() }
+        assertEquals(emptyList<String>(), choicesOf(vm))
+    }
+
     @Test
     fun moreWork_afterThePlanChanged_saysSo_andTheCardGoes() {
         standardPlan()

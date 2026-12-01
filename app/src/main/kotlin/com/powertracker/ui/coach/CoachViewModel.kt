@@ -9,6 +9,9 @@ import com.powertracker.data.AdviceRepository
 import com.powertracker.data.AppSettings
 import com.powertracker.data.SettingsRepository
 import com.powertracker.data.TrainingRepository
+import com.powertracker.data.setInjury
+import com.powertracker.domain.injury.Injuries
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.coach.AccessoryMap
 import com.powertracker.domain.coach.Coach
 import com.powertracker.domain.coach.Coaching
@@ -28,6 +31,7 @@ import com.powertracker.domain.model.PlanItem
 import com.powertracker.domain.model.TrainingMode
 import com.powertracker.domain.model.on
 import com.powertracker.platform.systemToday
+import com.powertracker.ui.library.SAVE_FAILED
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -67,8 +71,12 @@ sealed interface CardDetail {
         val additions: List<AccessoryPrescription>,
     ) : CardDetail
 
-    /** More work for a lagging body part (stage 3, bodybuilding side): what Add to plan would change. */
-    data class MoreWork(val payload: AdvicePayload.MoreWork) : CardDetail
+    /**
+     * More work for a lagging body part (stage 3, bodybuilding side): what Add to plan would change. [choices] (1.28) is
+     * the selection a card that adds an exercise offers, the coach's pick first ([PhysiqueCoach.moreWorkChoices], worked
+     * out from the plan as it is now); with fewer than two the card is the one-exercise card it always was.
+     */
+    data class MoreWork(val payload: AdvicePayload.MoreWork, val choices: List<String> = emptyList()) : CardDetail
 
     /** A stuck exercise and the alternatives to swap it for (stage 3, bodybuilding side). */
     data class Swap(val payload: AdvicePayload.Swap) : CardDetail
@@ -86,7 +94,15 @@ data class CoachState(
     val welcomeBack: Boolean = false,
     /** A bodybuilding check-in is due (stage 3): its card leads the feed. Never on the powerlifting side. */
     val checkInDue: Boolean = false,
+    /** 1.29: one note per joint marked as injured, in the joints' own order, over the advice. */
+    val injuries: List<InjuryNote> = emptyList(),
 )
+
+/**
+ * A joint marked as injured (1.29) and what it touches in the plan of the side the app is on: the planned exercises
+ * that load it, by name, in plan order. [swappable] is how many of them have an alternative that loads no marked joint.
+ */
+data class InjuryNote(val joint: Joint, val affected: List<String>, val swappable: Int)
 
 class CoachViewModel(
     private val training: TrainingRepository,
@@ -122,12 +138,20 @@ class CoachViewModel(
             // The cards' trends and ratios are powerlifting figures: bodybuilding sessions do not touch them (spec §5.3).
             val stats = HistoryStats(history.on(TrainingMode.POWERLIFTING))
             val date = today()
+            val byId = exercises.associateBy { it.id }
             val cards = Coaching.feedFor(open, mode, history)
                 .filter { it.type in FEED_ORDER && it.id !in busy && !expired(it, date) }
                 .sortedWith(compareBy<Advice> { FEED_ORDER.indexOf(it.type) }.thenByDescending { it.createdAt }.thenByDescending { it.id })
-                .mapNotNull { a -> detail(a, stats, date, plan, exercises)?.let { CoachCard(a, it) } }
+                .mapNotNull { a -> detail(a, stats, date, plan, exercises, plans.bodybuilding, s.injured)?.let { CoachCard(a, it) } }
+                // 1.29: a card with nothing left to offer around a joint marked as injured is not shown; it comes back with the mark off.
+                .filter { card -> Injuries.shows(card.advice.payload, byId, s.injured, (card.detail as? CardDetail.MoreWork)?.choices.orEmpty()) }
+            val injuries = Joint.entries.filter { it in s.injured }.map { joint ->
+                val affected = Injuries.affected(plan, byId, mode, setOf(joint))
+                // Around every joint marked, not this one alone: what Plan offers.
+                InjuryNote(joint, affected.map { it.exercise.name }, affected.count { Injuries.alternatives(it.exercise, plan, byId, mode, s.injured).isNotEmpty() })
+            }
             CoachState(
-                loading = false, cards = cards, welcomeBack = Coaching.welcomeBack(s.leftOn(mode), date, plan.isNotEmpty(), Coaching.firstSessionOn(mode, history)),
+                loading = false, cards = cards, injuries = injuries, welcomeBack = Coaching.welcomeBack(s.leftOn(mode), date, plan.isNotEmpty(), Coaching.firstSessionOn(mode, history)),
                 checkInDue = mode == TrainingMode.BODYBUILDING && Coaching.checkInDue(history, plans.bodybuilding, checkIns, date),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CoachState())
@@ -140,7 +164,7 @@ class CoachViewModel(
     /** An OPEN deload or re-entry stops counting after 14 days (see [Coach.openExpired]), so it leaves the feed too. */
     private fun expired(advice: Advice, date: LocalDate): Boolean = Coach.openExpired(advice.type, advice.createdAt, date)
 
-    private fun detail(advice: Advice, stats: HistoryStats, date: LocalDate, plan: List<PlanItem>, exercises: List<Exercise>): CardDetail? =
+    private fun detail(advice: Advice, stats: HistoryStats, date: LocalDate, plan: List<PlanItem>, exercises: List<Exercise>, bodybuilding: List<PlanItem>, injured: Set<Joint>): CardDetail? =
         when (val payload = advice.payload) {
             is AdvicePayload.Accessories -> {
                 val trend = advice.lift?.let { stats.weeklyTrend(it, date) }.orEmpty().takeLast(TREND_WEEKS)
@@ -155,12 +179,13 @@ class CoachViewModel(
                 muscles = AccessoryMap.muscles(payload.lift, payload.missPoint),
                 additions = weakPointAdditions(payload, plan, exercises),
             )
-            is AdvicePayload.MoreWork -> CardDetail.MoreWork(payload)
+            is AdvicePayload.MoreWork -> CardDetail.MoreWork(payload, PhysiqueCoach.moreWorkChoices(payload, bodybuilding, exercises.associateBy { it.id }, injured))
             // A swap for an exercise no longer in the plan has nothing left to swap.
-            is AdvicePayload.Swap -> if (plan.any { it.exerciseId == payload.exerciseId }) CardDetail.Swap(payload) else null
+            // 1.29: a stored card's alternatives are read around the joints marked as injured.
+            is AdvicePayload.Swap -> if (plan.any { it.exerciseId == payload.exerciseId }) CardDetail.Swap(payload.copy(alternatives = Injuries.offered(payload.alternatives, injured))) else null
             is AdvicePayload.Target -> null
             // Likewise a skip card, swap or not, once its exercise has left this side's plan.
-            is AdvicePayload.Skipped -> if (plan.any { it.exerciseId == payload.exerciseId }) CardDetail.Skip(payload) else null
+            is AdvicePayload.Skipped -> if (plan.any { it.exerciseId == payload.exerciseId }) CardDetail.Skip(payload.copy(alternatives = Injuries.offered(payload.alternatives, injured))) else null
         }
 
     /**
@@ -227,14 +252,24 @@ class CoachViewModel(
      * Swaps a stuck exercise for [choice], one of its alternatives, on every day it is planned. When the plan changed
      * since so that the swap no longer fits, nothing changes, the message says why and the card stays, so another
      * alternative can still be chosen.
+     *
+     * Also the choice on a lagging body part's card (1.28): [choice], one of its selection, is added in the place of the
+     * coach's own pick. One that no longer fits adds nothing, and the card stays with the selection as it is now.
      */
     fun swap(adviceId: Long, choice: String) = once(adviceId) {
         val target = advice.open().first().firstOrNull { it.id == adviceId } ?: return@once
         val exercises = training.exercises().first().associateBy { it.id }
+        val injured = settings.settings.first().injured
+        // 1.29: never one that loads a joint marked as injured, whatever a stored card lists.
+        if (target.payload !is AdvicePayload.MoreWork && !Injuries.allows(choice, injured)) {
+            busy.update { it - adviceId }
+            return@once
+        }
         val change = when (val payload = target.payload) {
             is AdvicePayload.Swap -> PhysiqueCoach.applySwap(payload, choice, training.plan(TrainingMode.BODYBUILDING).first(), exercises)
             // A skip card swaps on its own side: the side the exercise was skipped on.
             is AdvicePayload.Skipped -> Coaching.applySkipSwap(payload, choice, target.mode, training.plan(target.mode).first(), exercises)
+            is AdvicePayload.MoreWork -> PhysiqueCoach.applyMoreWork(payload, training.plan(TrainingMode.BODYBUILDING).first(), exercises, choice, injured)
             else -> return@once
         }
         if (change.changed) {
@@ -250,6 +285,24 @@ class CoachViewModel(
     }
 
     fun dismiss(adviceId: Long) = once(adviceId) { advice.setStatus(adviceId, AdviceStatus.DISMISSED) }
+
+    /**
+     * Takes the mark off [joint] (1.29): the coach stops working around it, and today's open targets are worked out
+     * again ([setInjury]). [messages] says so, or that it could not be saved.
+     */
+    fun healed(joint: Joint) {
+        viewModelScope.launch {
+            val message = try {
+                setInjury(settings, advice, joint, false, today())
+                healedMessage(joint)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SAVE_FAILED
+            }
+            _messages.send(message)
+        }
+    }
 
     private fun once(adviceId: Long, block: suspend () -> Unit) {
         if (adviceId in busy.value) return

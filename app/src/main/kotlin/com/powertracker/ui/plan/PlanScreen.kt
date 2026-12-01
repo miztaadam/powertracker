@@ -32,6 +32,18 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import com.powertracker.domain.plan.SupersetHalf
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.semantics.heading
+import com.powertracker.ui.components.SWAP_AROUND
+import com.powertracker.ui.components.injuryMark
+import com.powertracker.ui.theme.Tone
+import com.powertracker.ui.theme.color
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -126,7 +138,12 @@ fun planItemText(name: String, item: PlanItem): String = "$name  ${item.sets} ×
 
 /** A Plan row as it is read out: [planItemText], and for a superset's half (1.24) the exercise it is paired with. */
 fun planRowText(row: PlanRow): String =
-    planItemText(row.exerciseName, row.item) + (row.partnerName?.takeIf { row.superset != null }?.let { ", superset with $it" } ?: "")
+    planItemText(row.exerciseName, row.item) + (row.partnerName?.takeIf { row.superset != null }?.let { ", superset with $it" } ?: "") +
+        // 1.29: "…, loads your knee".
+        (if (row.injured.isNotEmpty()) ", ${injuryMark(row.injured).lowercase()}" else "")
+
+/** Over the swap sheet's choices (1.29): what the exercise loads, and that these do not. The web app's words. */
+fun swapAroundLine(row: PlanRow): String = "${injuryMark(row.injured)}. These train the same body part and do not."
 
 /** A superset's tag (1.24): "Superset A" on the first exercise, "Superset B" on the one done straight after it. */
 fun supersetTag(half: SupersetHalf): String = if (half == SupersetHalf.FIRST) "Superset A" else "Superset B"
@@ -244,6 +261,8 @@ fun PlanScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var dialog by rememberSaveable(stateSaver = PlanDialog.Saver) { mutableStateOf(null) }
+    // The row whose swap sheet is open (1.29). Not kept across recreation: its choices are worked out from the plan as it is.
+    var swapping by remember { mutableStateOf<PlanRow?>(null) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
@@ -277,6 +296,7 @@ fun PlanScreen(
         onMove = viewModel::move,
         onDelete = viewModel::delete,
         onSuperset = viewModel::setSuperset,
+        onSwapAround = { swapping = it },
         onSetBaseline = { lift -> dialog = PlanDialog.Baseline(lift) },
         onBuild = onOpenBuilder,
         onTemplates = { onOpenTemplates(state.mode) },
@@ -375,6 +395,53 @@ fun PlanScreen(
         )
         null -> Unit
     }
+
+    swapping?.let { row ->
+        SwapAroundSheet(
+            row,
+            onSwap = { choice ->
+                viewModel.swapAround(row.item, choice)
+                swapping = null
+            },
+            onDismiss = { swapping = null },
+        )
+    }
+}
+
+/**
+ * The exercises to swap a row's exercise for (1.29), none of which loads a joint marked as injured: one button each,
+ * best first, in the skip sheet's shape. Back, a tap outside or dragging it away changes nothing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwapAroundSheet(row: PlanRow, onSwap: (String) -> Unit, onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = scheme.surface,
+        contentColor = scheme.onSurface,
+        tonalElevation = 0.dp,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = scheme.outline) },
+    ) {
+        SwapAroundContent(row, onSwap, Modifier.navigationBarsPadding())
+    }
+}
+
+/** The sheet's content without the sheet: what the exercise loads, and one button per alternative. Internal for the mockups and tests. */
+@Composable
+internal fun SwapAroundContent(row: PlanRow, onSwap: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(start = Space.xl, end = Space.xl, bottom = Space.xl).testTag("swap-around-sheet"),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Text("Swap ${row.exerciseName}", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+        Text(swapAroundLine(row), style = MaterialTheme.typography.bodyMedium, color = PowertrackerTheme.colors.muted)
+        for (name in row.alternatives) {
+            SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), textMaxLines = Int.MAX_VALUE)
+        }
+    }
 }
 
 /** The Plan screen without its view model or dialogs: one card per training day, then known bests. */
@@ -389,6 +456,8 @@ fun PlanContent(
     onSetBaseline: (Exercise) -> Unit,
     /** 1.24: links the item to the one above it as a superset, or takes the link off. */
     onSuperset: (PlanItem, Boolean) -> Unit = { _, _ -> },
+    /** 1.29: opens the exercises that could take a row's place, for one that loads a joint marked as injured. */
+    onSwapAround: (PlanRow) -> Unit = {},
     /** The bodybuilding side's plan builder: the empty plan's button and the menu's "Rebuild my plan". */
     onBuild: () -> Unit = {},
     /** The side's templates: the empty plan's button and the menu's "Choose a template", on both sides. */
@@ -454,7 +523,7 @@ fun PlanContent(
                 }
             }
             items(state.sections, key = { it.day }) { section ->
-                DayCard(section, onAdd = { onAdd(section.day) }, onEdit = onEdit, onMove = onMove, onDelete = onDelete, onSuperset = onSuperset)
+                DayCard(section, onAdd = { onAdd(section.day) }, onEdit = onEdit, onMove = onMove, onDelete = onDelete, onSuperset = onSuperset, onSwapAround = onSwapAround)
             }
             // Known bests are the powerlifting side's baselines for squat, bench and deadlift.
             if (state.mode == TrainingMode.POWERLIFTING) item(key = "bests") {
@@ -495,6 +564,7 @@ private fun DayCard(
     onMove: (PlanItem, Int) -> Unit,
     onDelete: (PlanItem) -> Unit,
     onSuperset: (PlanItem, Boolean) -> Unit,
+    onSwapAround: (PlanRow) -> Unit,
 ) {
     val rows = section.rows
     val summary = if (rows.isEmpty()) {
@@ -532,6 +602,7 @@ private fun DayCard(
                     val second = if (row.superset == SupersetHalf.FIRST) rows.getOrNull(i + 1)?.item else row.item
                     onSuperset(if (linked) row.item else second ?: row.item, linked)
                 },
+                onSwapAround = { onSwapAround(row) },
             )
         }
     }
@@ -547,6 +618,7 @@ private fun PlanItemRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onSuperset: (Boolean) -> Unit,
+    onSwapAround: () -> Unit,
 ) {
     val name = row.exerciseName
     val item = row.item
@@ -564,6 +636,8 @@ private fun PlanItemRow(
         Column(Modifier.weight(1f).padding(vertical = Space.s).clearAndSetSemantics { text = AnnotatedString(planRowText(row)) }) {
             // Never cut: beside the row's four buttons a small phone leaves the tag less than its one line, and it wraps.
             row.superset?.let { Eyebrow(supersetTag(it), maxLines = Int.MAX_VALUE) }
+            // 1.29: it loads a joint marked as injured, in the warning colour and never cut.
+            if (row.injured.isNotEmpty()) Eyebrow(injuryMark(row.injured), color = Tone.WARNING.color(), maxLines = Int.MAX_VALUE)
             Text(name, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
             Text(prescription, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface)
         }
@@ -598,6 +672,17 @@ private fun PlanItemRow(
                         onClick = {
                             menuOpen = false
                             onSuperset(false)
+                        },
+                    )
+                }
+                // 1.29: where it loads a joint marked as injured and something else for the body part does not.
+                if (row.alternatives.isNotEmpty()) {
+                    PtDropdownMenuItem(
+                        text = { Text(SWAP_AROUND) },
+                        leadingIcon = { Icon(Icons.Filled.SwapHoriz, null) },
+                        onClick = {
+                            menuOpen = false
+                            onSwapAround()
                         },
                     )
                 }

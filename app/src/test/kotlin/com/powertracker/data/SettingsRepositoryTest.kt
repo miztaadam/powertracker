@@ -2,6 +2,7 @@ package com.powertracker.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.model.TrainingMode
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -85,6 +86,28 @@ class SettingsRepositoryTest {
     }
 
     /** Bodybuilding mode spec §6: off by default, neither side ever left, the powerlifting days active. */
+    /** 1.29: the joints marked as injured are none by default, kept, and reach the coach's settings. */
+    @Test
+    fun injured_defaultsToNone_persists_andReachesTheCoach() = runTest {
+        settings.update { AppSettings() }
+        assertEquals(emptySet<Joint>(), settings.settings.first().injured)
+        assertEquals(emptySet<Joint>(), settings.settings.first().coach().injured)
+
+        settings.update { it.withInjury(Joint.SHOULDER, true).withInjury(Joint.KNEE, true) }
+        assertEquals(setOf(Joint.SHOULDER, Joint.KNEE), settings.settings.first().injured)
+        assertEquals(setOf(Joint.SHOULDER, Joint.KNEE), settings.settings.first().coach().injured)
+        // Marking one twice, or taking off one that is not marked, changes nothing.
+        settings.update { it.withInjury(Joint.KNEE, true).withInjury(Joint.ANKLE, false) }
+        assertEquals(setOf(Joint.SHOULDER, Joint.KNEE), settings.settings.first().injured)
+
+        settings.update { it.withInjury(Joint.SHOULDER, false) }
+        assertEquals(setOf(Joint.KNEE), settings.settings.first().injured)
+        // Every other setting is as it was.
+        assertEquals(AppSettings().copy(injured = setOf(Joint.KNEE)), settings.settings.first())
+        settings.update { it.withInjury(Joint.KNEE, false) }
+        assertEquals(AppSettings(), settings.settings.first())
+    }
+
     /** Stage 2: "Vibrate on taps" is on by default and stored on its own, apart from the rest alert. */
     @Test
     fun vibrateOnTaps_defaultsOn_andPersists() = runTest {

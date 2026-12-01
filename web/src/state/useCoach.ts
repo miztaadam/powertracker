@@ -4,6 +4,7 @@ import { getSettings, loadHistory, type AppSettings, type GritDb } from '../db/d
 import { adviceForSide, historyOn } from './sides'
 import { applyPlanChange, planFor, resolveCatalogue } from '../db/catalogue'
 import { checkInToJs, loadCheckIns } from '../db/checkIns'
+import { setInjury } from '../db/injuries'
 import { exerciseToJs, planItemToJs } from '../db/mapping'
 import { sideOf, type AdviceRow, type ExerciseRow, type PlanItemRow, type TrainingMode } from '../db/schema'
 import { grit, type JsExercise, type JsHistory } from '../domain'
@@ -29,9 +30,11 @@ export type CardDetail =
   | { kind: 'weakPoint'; ratio: RatioUi | null; missPoint: MissPoint | null; muscles: string[]; additions: Prescription[] }
   /**
    * A lagging body part (bodybuilding side): `group` is its `MuscleGroup` name. Either sets added to planned exercises
-   * or one new exercise; its weekly sets before and after.
+   * or one new exercise; its weekly sets before and after. `choices` (1.28) is the selection a card that adds an
+   * exercise offers, the coach's pick first (the domain's `moreWorkChoices`, worked out from the plan as it is now);
+   * with fewer than two the card is the one-exercise card it always was.
    */
-  | { kind: 'moreWork'; group: string; addSets: SetAdditionUi[]; newExercise: NewExerciseUi | null; weeklyBefore: number; weeklyAfter: number }
+  | { kind: 'moreWork'; group: string; addSets: SetAdditionUi[]; newExercise: NewExerciseUi | null; weeklyBefore: number; weeklyAfter: number; choices: string[] }
   /** An exercise stuck for three weeks or more (bodybuilding side): what to swap it for, best first. */
   | { kind: 'swap'; exerciseId: number; name: string; group: string; since: string; weeks: number; alternatives: string[] }
   /**
@@ -61,7 +64,15 @@ export type CoachState = {
   side?: TrainingMode
   /** A check-in is due (bodybuilding side only): the card at the top of the feed. */
   checkInDue?: boolean
+  /** 1.29: one note per joint marked as injured, in the joints' own order, over the advice. Left out, none. */
+  injuries?: InjuryNote[]
 }
+
+/**
+ * A joint marked as injured (1.29) and what it touches in the plan of the side the app is on: the planned exercises
+ * that load it, in plan order. `swappable` is how many of them have an alternative that does not.
+ */
+export type InjuryNote = { joint: string; label: string; affected: string[]; swappable: number }
 
 export type CoachActions = {
   /**
@@ -71,6 +82,8 @@ export type CoachActions = {
   apply: (adviceId: number, choice?: string) => Promise<void>
   dismiss: (adviceId: number) => Promise<void>
   clearMessage: () => void
+  /** 1.29: takes the mark off `joint` (a `Joint` name): the coach stops working around it. Left out, nothing to tap. */
+  healed?: (joint: string) => Promise<void>
 }
 
 const FEED_ORDER = ['DELOAD', 'RE_ENTRY', 'STALL', 'WEAK_POINT', 'MORE_WORK', 'SWAP', 'SKIP']
@@ -138,7 +151,7 @@ type StoredAdvice = AdviceRow & { id: number }
 type LibraryExercise = JsExercise
 type StoredPlanItem = PlanItemRow & { id: number }
 
-type Stored = { today: string; side: TrainingMode; open: StoredAdvice[]; history: JsHistory; plan: StoredPlanItem[]; checkInDue: boolean }
+type Stored = { today: string; side: TrainingMode; open: StoredAdvice[]; history: JsHistory; plan: StoredPlanItem[]; checkInDue: boolean; injured: string[] }
 
 /**
  * The feed of the side the app is on: its own advice, every deload whatever side it was stored for, and every easing
@@ -151,7 +164,7 @@ async function readStored(db: GritDb, today: string): Promise<Stored> {
   const [open, history, plan, checkIns] = await Promise.all([db.advice.where('status').equals('OPEN').toArray(), loadHistory(db), planFor(db, side), loadCheckIns(db)])
   // Check-ins belong to the bodybuilding side only.
   const checkInDue = side === 'BODYBUILDING' && grit.coachingCheckInDue(history, plan.map(planItemToJs), checkIns.map(checkInToJs), today)
-  return { today, side, open: adviceForSide(open as StoredAdvice[], side, history), history: historyOn(history, side), plan: plan as StoredPlanItem[], checkInDue }
+  return { today, side, open: adviceForSide(open as StoredAdvice[], side, history), history: historyOn(history, side), plan: plan as StoredPlanItem[], checkInDue, injured: settings.injured }
 }
 
 /** An OPEN deload or re-entry stops counting after two weeks; the domain decides when. */
@@ -198,7 +211,7 @@ function weakPointAdditions(lift: Lift, missPoint: MissPoint | null, plan: PlanI
     .map(({ name, heavy }) => (heavy ? { exerciseName: name, sets: 3, repsLow: 3, repsHigh: 5 } : { exerciseName: name, sets: 3, repsLow: 8, repsHigh: 10 }))
 }
 
-function detailFor(lift: Lift | null, payload: Payload, d: Stored, createdAt: string): CardDetail {
+function detailFor(lift: Lift | null, payload: Payload, d: Stored, createdAt: string, payloadJson: string): CardDetail {
   switch (payload.kind) {
     case 'accessories': {
       const trend = lift ? grit.weeklyTrend(d.history, lift, d.today).slice(-TREND_WEEKS).map((p) => p.value) : []
@@ -218,11 +231,13 @@ function detailFor(lift: Lift | null, payload: Payload, d: Stored, createdAt: st
         additions: weakPointAdditions(payload.lift, payload.missPoint, d.plan, d.history.exercises),
       }
     case 'moreWork':
-      return payload
+      // The card is on the bodybuilding side's feed only, so `d.plan` is that side's plan: what the selection is read from.
+      return { ...payload, choices: payload.newExercise ? [...grit.physiqueMoreWorkChoices(payloadJson, d.plan.map(planItemToJs), d.history.exercises, d.injured)] : [] }
+    // 1.29: a stored card's alternatives are read around the joints marked as injured.
     case 'swap':
-      return { ...payload, weeks: weeksSince(payload.since, createdAt) }
+      return { ...payload, alternatives: [...grit.injuryOffered(payload.alternatives, d.injured)], weeks: weeksSince(payload.since, createdAt) }
     case 'skip':
-      return payload
+      return { ...payload, alternatives: [...grit.injuryOffered(payload.alternatives, d.injured)] }
   }
 }
 
@@ -243,7 +258,29 @@ function build(d: Stored, busy: ReadonlySet<number>): CoachCard[] {
       // A swap for an exercise no longer in the plan has nothing to swap.
       if ((payload.kind === 'swap' || payload.kind === 'skip') && !d.plan.some((p) => p.exerciseId === payload.exerciseId)) return []
       const lift = asLift(a.lift)
-      return [{ advice: { id: a.id, type: a.type, lift, createdAt: a.createdAt, reason: a.reason }, detail: detailFor(lift, payload, d, a.createdAt) }]
+      const detail = detailFor(lift, payload, d, a.createdAt, a.payloadJson)
+      // 1.29: a card with nothing left to offer around a joint marked as injured is not shown; it comes back with the mark off.
+      if (d.injured.length > 0 && !grit.injuryShows(a.payloadJson, d.history.exercises, d.injured, detail.kind === 'moreWork' ? detail.choices : [])) return []
+      return [{ advice: { id: a.id, type: a.type, lift, createdAt: a.createdAt, reason: a.reason }, detail }]
+    })
+}
+
+/** One note per joint marked as injured (1.29): the planned exercises of this side that load it, and how many can be swapped. */
+function injuryNotes(d: Stored): InjuryNote[] {
+  if (d.injured.length === 0) return []
+  const plan = d.plan.map(planItemToJs)
+  const byId = new Map(d.history.exercises.map((e) => [e.id, e]))
+  return grit
+    .joints()
+    .filter((j) => d.injured.includes(j.name))
+    .map((j) => {
+      const affected = grit.injuryAffected(plan, d.history.exercises, d.side, [j.name])
+      const swappable = affected.filter((a) => {
+        const exercise = byId.get(a.exerciseId)
+        // Around every joint marked, not this one alone: what is offered on Plan.
+        return exercise != null && grit.injuryAlternatives(exercise, plan, d.history.exercises, d.side, d.injured).length > 0
+      }).length
+      return { joint: j.name, label: j.label, affected: affected.map((a) => a.name), swappable }
     })
 }
 
@@ -292,7 +329,9 @@ function applyAdvice(db: GritDb, adviceId: number, choice: string | undefined): 
     const target = await db.advice.get(adviceId)
     const payload = target?.status === 'OPEN' && target.type !== 'TARGET' ? parsePayload(target.payloadJson) : null
     if (!target || !payload) return null
-    if ((payload.kind === 'swap' || payload.kind === 'skip') && (choice == null || !payload.alternatives.includes(choice))) return null
+    const injured = (await getSettings(db)).injured
+    // A swap needs one of the card's alternatives, and (1.29) one that loads no joint marked as injured.
+    if ((payload.kind === 'swap' || payload.kind === 'skip') && (choice == null || ![...grit.injuryOffered(payload.alternatives, injured)].includes(choice))) return null
     let message: string
     if (payload.kind === 'deload') message = 'Deload week on — targets lightened for 7 days'
     else if (payload.kind === 'reEntry') message = 'Easing back in for 7 days'
@@ -314,11 +353,11 @@ function applyAdvice(db: GritDb, adviceId: number, choice: string | undefined): 
       const exercises = rows.map((row) => exerciseToJs(row as ExerciseRow & { id: number }))
       const change =
         payload.kind === 'moreWork'
-          ? grit.physiqueApplyMoreWork(target.payloadJson, jsPlan, exercises)
+          ? grit.physiqueApplyMoreWork(target.payloadJson, jsPlan, exercises, choice ?? null, injured)
           : grit.physiqueApplySwap(target.payloadJson, choice!, jsPlan, exercises)
-      // A swap that cannot be made changes nothing and its card stays, so another alternative can be tried. More work
-      // is done either way, as the plan says.
-      if (payload.kind === 'swap' && !change.changed) return { text: change.message, done: false }
+      // A swap that cannot be made changes nothing and its card stays, so another alternative can be tried. So does a
+      // choice from a lagging body part's selection (1.28). More work with no choice is done either way, as the plan says.
+      if ((payload.kind === 'swap' || choice != null) && !change.changed) return { text: change.message, done: false }
       await applyPlanChange(db, change)
       message = change.message
     } else {
@@ -404,7 +443,19 @@ export function useCoach(db: GritDb, today: () => string): CoachState & CoachAct
     [db, once],
   )
   const clearMessage = useCallback(() => setMessage(null), [])
+  const healed = useCallback(
+    async (joint: string) => {
+      try {
+        await setInjury(db, joint, false, clock.current())
+        say(`${grit.joints().find((j) => j.name === joint)?.label ?? 'It'} is no longer marked as injured`)
+      } catch {
+        say(UPDATE_FAILED)
+      }
+    },
+    [db, say],
+  )
 
   const cards = useMemo(() => (stored ? build(stored, hidden) : []), [stored, hidden])
-  return { loading: stored == null, cards, message, side: stored?.side ?? 'POWERLIFTING', checkInDue: stored?.checkInDue ?? false, apply, dismiss, clearMessage }
+  const injuries = useMemo(() => (stored ? injuryNotes(stored) : []), [stored])
+  return { loading: stored == null, cards, message, side: stored?.side ?? 'POWERLIFTING', checkInDue: stored?.checkInDue ?? false, injuries, apply, dismiss, clearMessage, healed }
 }

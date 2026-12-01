@@ -9,6 +9,10 @@ import com.powertracker.data.AppSettings
 import com.powertracker.data.PlanSnapshot
 import com.powertracker.data.SettingsRepository
 import com.powertracker.data.TrainingRepository
+import com.powertracker.domain.coach.PhysiqueCoach
+import com.powertracker.domain.injury.Injuries
+import com.powertracker.domain.injury.Joint
+import com.powertracker.domain.injury.JointLoad
 import com.powertracker.domain.library.Kind
 import com.powertracker.domain.library.Library
 import com.powertracker.domain.model.Baseline
@@ -55,6 +59,10 @@ data class PlanRow(
     val superset: SupersetHalf? = null,
     val partnerName: String? = null,
     val canLink: Boolean = false,
+    /** 1.29: the joints, among those marked as injured, that the exercise loads; empty for none. */
+    val injured: List<Joint> = emptyList(),
+    /** 1.29: the exercises to swap it for that load none of them ([Injuries.alternatives]); empty for a main lift and when nothing fits. */
+    val alternatives: List<String> = emptyList(),
 )
 
 /** The catalogue's strict press as a Known bests row before it has a row of its own: stored nowhere (id 0). */
@@ -162,12 +170,20 @@ class PlanViewModel(
                 put(pair.second.id, SupersetHalf.SECOND to name(pair.first.exerciseId))
             }
         }
+        // Injuries (1.29): which planned exercises load a joint marked as injured, and what could take their place.
+        val around = HashMap<Long, Pair<List<Joint>, List<String>>>()
+        fun aroundOf(exerciseId: Long) = around.getOrPut(exerciseId) {
+            val exercise = history.exercises[exerciseId]
+            val loaded = exercise?.let { JointLoad.loaded(it, s.injured) }.orEmpty()
+            loaded to (if (exercise != null && loaded.isNotEmpty()) Injuries.alternatives(exercise, plan, history.exercises, mode, s.injured) else emptyList())
+        }
         return PlanUiState(
             sections = days.map { day ->
                 DaySection(
                     day,
                     Supersets.ordered(byDay[day].orEmpty()).map {
-                        PlanRow(it, name(it.exerciseId), halves[it.id]?.first, halves[it.id]?.second, Supersets.canLink(plan, it.id))
+                        val (loaded, alternatives) = aroundOf(it.exerciseId)
+                        PlanRow(it, name(it.exerciseId), halves[it.id]?.first, halves[it.id]?.second, Supersets.canLink(plan, it.id), loaded, alternatives)
                     },
                 )
             },
@@ -277,6 +293,33 @@ class PlanViewModel(
      */
     fun setSuperset(item: PlanItem, linked: Boolean) {
         write { training.setSuperset(item.id, linked) }
+    }
+
+    /**
+     * Swaps [item]'s exercise for [choice], one of its row's alternatives (1.29: a way round a joint marked as injured),
+     * on every day of its side that has it, sets and reps kept. Read and written in one transaction, so it is worked out
+     * on the plan as stored now; [messages] then says what happened: the swap, that the plan changed meanwhile and
+     * nothing was swapped, or that it could not be saved. Not cut short by leaving Plan.
+     */
+    fun swapAround(item: PlanItem, choice: String) {
+        viewModelScope.launch {
+            val message = try {
+                withContext(NonCancellable) {
+                    training.inTransaction {
+                        val exercises = training.exercises().first().associateBy { it.id }
+                        val exercise = exercises[item.exerciseId] ?: return@inTransaction PhysiqueCoach.NOTHING_SWAPPED
+                        val change = Injuries.swap(exercise, choice, training.plan(item.mode).first(), exercises, item.mode, settings.settings.first().injured)
+                        if (change.changed) training.applyPlanChange(change)
+                        change.message
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SAVE_FAILED
+            }
+            _messages.send(message)
+        }
     }
 
     /**

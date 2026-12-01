@@ -3,6 +3,8 @@ package com.powertracker.ui.coach
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.filled.HealthAndSafety
+import com.powertracker.domain.injury.Joint
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingFlat
 import androidx.compose.material.icons.filled.AddCircle
@@ -52,6 +54,22 @@ fun moreWorkLines(payload: AdvicePayload.MoreWork): List<String> {
     }
 }
 
+/** Over a selection of exercises (1.28): "Add one of these on Thursday, 3 × 8–12 @ 8". Each is added with the same numbers. */
+fun moreWorkChoiceLine(payload: AdvicePayload.MoreWork): String {
+    val new = requireNotNull(payload.newExercise) { "a card that adds sets has no selection" }
+    return "Add one of these on ${weekdayName(new.weekday)}, ${new.sets} × ${repsText(new.repsLow, new.repsHigh)} @ ${formatRpe(new.rpe)}"
+}
+
+/**
+ * A button that names an exercise ("Add …", "Swap for …") shows the name whole, on as many lines as it takes (1.28). On
+ * one line, the default, "Swap for Cable overhead triceps extension" lost its last word without a mark on a phone
+ * 360 dp wide at the usual text size.
+ */
+private const val NAME_LINES = Int.MAX_VALUE
+
+/** A selection's button: "Add Pec deck". */
+fun moreWorkChoiceButton(name: String): String = "Add $name"
+
 /** "Chest: 12 → 14 sets a week". */
 fun weeklyLine(payload: AdvicePayload.MoreWork): String = "${payload.group.label}: ${payload.weeklyBefore} → ${payload.weeklyAfter} sets a week"
 
@@ -77,9 +95,38 @@ fun CheckInDueCard(onCheckIn: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** A lagging body part's suggestion: the sets or the exercise it adds, and the body part's weekly sets before and after. */
+/**
+ * A lagging body part's suggestion: the sets or the exercise it adds, and the body part's weekly sets before and after.
+ * Where it adds an exercise and there are two or more to choose from ([choices], 1.28), the card lists them, the
+ * coach's pick first, one button each in the stuck exercise's look, and [onChoose] adds the one tapped.
+ */
 @Composable
-fun MoreWorkCard(advice: Advice, payload: AdvicePayload.MoreWork, onApply: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun MoreWorkCard(
+    advice: Advice,
+    payload: AdvicePayload.MoreWork,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    choices: List<String> = emptyList(),
+    onChoose: (String) -> Unit = {},
+) {
+    if (payload.newExercise != null && choices.size >= 2) {
+        AdviceCard(
+            tone = Tone.INFO, icon = Icons.Filled.AddCircle, tag = "More work",
+            title = "${payload.group.label} is lagging", body = moreWorkChoiceLine(payload),
+            modifier = modifier.testTag("more-work-${advice.id}"),
+            secondaryAction = "Dismiss", onSecondary = onDismiss,
+        ) {
+            // Whichever is chosen, the body part's week is the same: each is added with the same sets.
+            Text(weeklyLine(payload), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                for (name in choices) {
+                    SecondaryButton(moreWorkChoiceButton(name), { onChoose(name) }, Modifier.fillMaxWidth(), compact = true, textMaxLines = NAME_LINES)
+                }
+            }
+        }
+        return
+    }
     AdviceCard(
         tone = Tone.INFO, icon = Icons.Filled.AddCircle, tag = "More work",
         title = "${payload.group.label} is lagging", body = moreWorkLines(payload).joinToString("\n"),
@@ -109,7 +156,7 @@ fun SkipCard(advice: Advice, payload: AdvicePayload.Skipped, onSwap: (String) ->
             {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     for (name in payload.alternatives) {
-                        SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true)
+                        SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true, textMaxLines = NAME_LINES)
                     }
                 }
             }
@@ -128,8 +175,51 @@ fun SwapCard(advice: Advice, payload: AdvicePayload.Swap, onSwap: (String) -> Un
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
             for (name in payload.alternatives) {
-                SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true)
+                SecondaryButton("Swap for $name", { onSwap(name) }, Modifier.fillMaxWidth(), compact = true, textMaxLines = NAME_LINES)
             }
         }
     }
 }
+
+// ---- working around an injury (1.29); the web app's Coach uses the same words ----
+
+/** "Squat", "Squat and Leg press", "Squat, Leg press and Lunge". */
+private fun listed(names: List<String>): String =
+    if (names.size <= 1) names.firstOrNull().orEmpty() else "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
+
+/** The line every injury card ends with: the form guides' own advice. */
+const val INJURY_ADVICE = "For an injury, check with a doctor or physiotherapist."
+
+/** "Working around your lower back". */
+fun injuryTitle(note: InjuryNote): String = "Working around your ${note.joint.label.lowercase()}"
+
+/** What an injury card says of the plan: which exercises load the joint, and what the coach does about it. */
+fun injuryBody(note: InjuryNote): String {
+    val n = note.affected.size
+    if (n == 0) return "Nothing in your plan on this side loads it. The coach suggests nothing that does. $INJURY_ADVICE"
+    val load = if (n == 1) "${note.affected.single()} loads it" else "$n exercises in your plan load it: ${listed(note.affected)}"
+    val held = if (n == 1) "Its weight is held" else "Their weight is held"
+    val swap = if (note.swappable > 0) " To swap one, open its ⋮ menu on Plan." else ""
+    return "$load. $held, and the coach suggests nothing that loads it.$swap $INJURY_ADVICE"
+}
+
+/** The message after Healed: "Ankle is no longer marked as injured". */
+fun healedMessage(joint: Joint): String = "${joint.label} is no longer marked as injured"
+
+/** The button that takes an injury's mark off. */
+const val HEALED = "Healed"
+
+/**
+ * A joint marked as injured, over the advice: what in the plan loads it and what the coach does about it. It is no
+ * suggestion (the count over the feed leaves it out) and has no Dismiss: [HEALED] takes the mark off.
+ */
+@Composable
+fun InjuryCard(note: InjuryNote, onHealed: () -> Unit, modifier: Modifier = Modifier) {
+    AdviceCard(
+        tone = Tone.WARNING, icon = Icons.Filled.HealthAndSafety, tag = "Injury",
+        title = injuryTitle(note), body = injuryBody(note),
+        modifier = modifier.testTag("injury-${note.joint.name}"),
+        secondaryAction = HEALED, onSecondary = onHealed,
+    )
+}
+

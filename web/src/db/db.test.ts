@@ -11,6 +11,7 @@ import {
   readSafetyCopy,
   updateSettings,
   UpgradeFailedError,
+  withInjury,
   type GritDb,
 } from './db'
 import { decodeBackup, restoreBackup } from '../backup/backup'
@@ -136,6 +137,7 @@ describe('settings', () => {
       powerliftingLeftOn: null,
       bodybuildingLeftOn: null,
       vibrateOnTaps: true,
+      injured: [],
     })
     await updateSettings(db, (s) => ({ ...s, changePlates: true, trainingDays: [2, 4], lastBackupAt: '2026-11-11' }))
     const s = await getSettings(db)
@@ -146,6 +148,26 @@ describe('settings', () => {
     expect((await db.settings.toArray()).map((r) => r.key).sort()).toEqual(['changePlates', 'lastBackupAt', 'trainingDays'])
     await db.settings.put({ key: 'defaultRpe', value: 'oops' })
     expect((await getSettings(db)).defaultRpe).toBe(8.0)
+  })
+
+  it('injured: none by default, kept in the joints own order, and only joints this app knows (1.29)', async () => {
+    const db = await openDb()
+    expect((await getSettings(db)).injured).toEqual([])
+    await updateSettings(db, (s) => withInjury(withInjury(s, 'KNEE', true), 'SHOULDER', true))
+    expect((await getSettings(db)).injured).toEqual(['SHOULDER', 'KNEE'])
+    // Marking one twice, or taking off one that is not marked, changes nothing.
+    await updateSettings(db, (s) => withInjury(withInjury(s, 'KNEE', true), 'ANKLE', false))
+    expect((await getSettings(db)).injured).toEqual(['SHOULDER', 'KNEE'])
+    await updateSettings(db, (s) => withInjury(s, 'SHOULDER', false))
+    expect((await getSettings(db)).injured).toEqual(['KNEE'])
+    // A stored name from a later app, or a value that is no list, reads as nothing more than this app knows.
+    await db.settings.put({ key: 'injured', value: ['KNEE', 'LITTLE_TOE', 7] })
+    expect((await getSettings(db)).injured).toEqual(['KNEE'])
+    await db.settings.put({ key: 'injured', value: 'KNEE' })
+    expect((await getSettings(db)).injured).toEqual([])
+    // The defaults are never changed by a caller.
+    expect(DEFAULT_SETTINGS.injured).toEqual([])
+    db.close()
   })
 
   /** Stage 2: "Vibrate on taps" is on by default, stored once switched, and apart from the rest alert. */

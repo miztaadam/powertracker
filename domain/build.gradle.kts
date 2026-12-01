@@ -47,6 +47,12 @@ tasks.named<Test>("jvmTest") {
     systemProperty("guides.file", guidesDoc.asFile.absolutePath)
     systemProperty("guides.update", (project.findProperty("guides.update") ?: "false").toString())
     inputs.files(guidesDoc).withPropertyName("guidesDoc")
+    // docs/library/joints.md (1.29: which joints each exercise loads) is generated the same way by JointsDocTest,
+    // rewritten with -Pjoints.update=true.
+    val jointsDoc = rootProject.layout.projectDirectory.file("docs/library/joints.md")
+    systemProperty("joints.file", jointsDoc.asFile.absolutePath)
+    systemProperty("joints.update", (project.findProperty("joints.update") ?: "false").toString())
+    inputs.files(jointsDoc).withPropertyName("jointsDoc")
 }
 
 // Node.js comes from the repository declared in settings.gradle.kts (project repositories are refused),

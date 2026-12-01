@@ -297,7 +297,7 @@ fun AppShell(
                 WorkoutHistoryScreen(training, onBack = { nav.popBackStack() })
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(settings, backup, onBack = { nav.popBackStack() }, onOpenGuide = { nav.navigate(Routes.GUIDE) { launchSingleTop = true } })
+                SettingsScreen(settings, backup, onBack = { nav.popBackStack() }, onOpenGuide = { nav.navigate(Routes.GUIDE) { launchSingleTop = true } }, advice = advice)
             }
             composable(Routes.GUIDE) {
                 val side = mode ?: TrainingMode.POWERLIFTING

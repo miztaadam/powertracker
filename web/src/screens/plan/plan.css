@@ -191,3 +191,41 @@
 .plan-form-actions {
   display: contents;
 }
+
+/* 1.29: a row whose exercise loads a joint marked as injured says so over its name, in the warning colour. */
+.plan-row-injury {
+  color: var(--warning);
+}
+
+/* Several words (up to "Loads your lower back, hip and knee") in the row's narrow text column: it wraps, never cut. */
+.plan-row-injury.eyebrow {
+  overflow: visible;
+  white-space: normal;
+}
+
+/* The exercises to swap it for: the skip sheet's shape. */
+.plan-swap-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-6) var(--space-4);
+}
+
+.plan-swap-head p {
+  margin: 0;
+}
+
+.plan-swap-answers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+/* An exercise's whole name: a long one wraps at its spaces instead of being cut. */
+.plan-swap-answers .gr-btn-text {
+  overflow: visible;
+  white-space: normal;
+  text-align: center;
+}
+

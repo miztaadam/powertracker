@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { planFor, replacePlan } from '../db/catalogue'
+import { planFor, replacePlan, resolveCatalogue } from '../db/catalogue'
 import { checkInToJs } from '../db/checkIns'
 import { loadHistory, updateSettings, type GritDb } from '../db/db'
 import { adviceFromJs, planItemToJs } from '../db/mapping'
@@ -165,6 +165,46 @@ describe('Coach: more work', () => {
     const friday = (await planRows()).filter((r) => r[0] === 5)
     expect(friday.at(-1)).toEqual([5, 'Machine hip adduction', 3, 8, 12, 8, friday.length - 1])
     expect((await db.planItems.toArray()).every((p) => p.mode === 'BODYBUILDING')).toBe(true)
+  })
+
+  // ---- a selection to choose from (1.28) ----
+
+  it('aNewExercise_withMoreThanOneThatFits_offersASelection_theCoachsPickFirst_andAddsTheOneTapped', async () => {
+    await defaultPlan()
+    await checkIn(['TRAPS'])
+    showCoach()
+    const more = await card('Traps is lagging')
+    // The day and the numbers once, over the list; no one-exercise line and no "Add to plan".
+    expect(within(more).getByText('Add one of these on Wednesday, 3 × 8–12 @ 8')).toBeInTheDocument()
+    expect(within(more).getByText('Traps: 0 → 3 sets a week')).toBeInTheDocument()
+    expect(within(more).queryByText(/^Add Barbell shrug on/)).toBeNull()
+    expect(within(more).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add Barbell shrug', 'Add DB shrug', 'Dismiss'])
+
+    await userEvent.click(within(more).getByRole('button', { name: 'Add DB shrug' }))
+    expect(await screen.findByText('Added DB shrug to Wednesday')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Traps is lagging')).toBeNull())
+    const wednesday = (await planRows()).filter((r) => r[0] === 3)
+    expect(wednesday.at(-1)).toEqual([3, 'DB shrug', 3, 8, 12, 8, wednesday.length - 1])
+    // One of them, not both: the coach's own pick was not added.
+    expect((await planRows()).some((r) => r[1] === 'Barbell shrug')).toBe(false)
+    expect((await db.advice.toArray()).map((a) => a.status)).toEqual(['APPLIED'])
+  })
+
+  it('theSelection_followsThePlan_andWithOneLeftTheCardIsTheOneExerciseCard', async () => {
+    await defaultPlan()
+    await checkIn(['TRAPS'])
+    showCoach()
+    const more = await card('Traps is lagging')
+    expect(within(more).getByRole('button', { name: 'Add DB shrug' })).toBeInTheDocument()
+
+    // The lifter adds the other exercise on the Plan tab: it is no longer offered, and one is no selection.
+    const shrug = await resolveCatalogue(db, 'DB shrug')
+    await db.planItems.add({ weekday: 1, exerciseId: shrug, sets: 3, reps: 8, repsHigh: 12, targetRpe: 8, order: 20, mode: 'BODYBUILDING' })
+
+    const again = await card('Traps is lagging')
+    await waitFor(() => expect(within(again).queryByRole('button', { name: 'Add DB shrug' })).toBeNull())
+    expect(within(again).getByText('Add Barbell shrug on Wednesday, 3 × 8–12 @ 8')).toBeInTheDocument()
+    expect(within(again).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add to plan', 'Dismiss'])
   })
 
   it('afterThePlanChanged_appliesOnlyWhatStillMatches_andSaysSo', async () => {

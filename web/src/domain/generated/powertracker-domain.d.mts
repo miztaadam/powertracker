@@ -31,21 +31,30 @@ export declare namespace GritDomain {
             evaluate(history: JsHistory, plan: Array<JsPlanItem>, settings: JsCoachSettings, today: string, prior: Array<JsAdvice>): Array<JsAdvice>;
             coachingTargetsFor(mode: string, weekday: number, history: JsHistory, plan: Array<JsPlanItem>, settings: JsCoachSettings, today: string, prior: Array<JsAdvice>): Array<JsAdvice>;
             coachingTargetsForWithSkips(mode: string, weekday: number, history: JsHistory, plan: Array<JsPlanItem>, settings: JsCoachSettings, today: string, prior: Array<JsAdvice>, skips: Array<JsSkip>): Array<JsAdvice>;
-            coachingAfterSkip(skip: JsSkip, skips: Array<JsSkip>, history: JsHistory, plan: Array<JsPlanItem>, today: string, prior: Array<JsAdvice>): Array<JsAdvice>;
+            coachingAfterSkip(skip: JsSkip, skips: Array<JsSkip>, history: JsHistory, plan: Array<JsPlanItem>, today: string, prior: Array<JsAdvice>, injured?: Array<string>): Array<JsAdvice>;
             coachingApplySkipSwap(payloadJson: string, choice: string, mode: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange;
             coachingEvaluate(mode: string, history: JsHistory, plan: Array<JsPlanItem>, settings: JsCoachSettings, today: string, prior: Array<JsAdvice>): Array<JsAdvice>;
             coachingEvaluateWithCheckIns(mode: string, history: JsHistory, plan: Array<JsPlanItem>, settings: JsCoachSettings, today: string, prior: Array<JsAdvice>, checkIns: Array<JsCheckIn>): Array<JsAdvice>;
             coachingCheckInDue(history: JsHistory, plan: Array<JsPlanItem>, checkIns: Array<JsCheckIn>, today: string): boolean;
-            physiqueAfterCheckIn(checkIn: JsCheckIn, history: JsHistory, plan: Array<JsPlanItem>, today: string, prior: Array<JsAdvice>): JsCheckInOutcome;
+            physiqueAfterCheckIn(checkIn: JsCheckIn, history: JsHistory, plan: Array<JsPlanItem>, today: string, prior: Array<JsAdvice>, injured?: Array<string>): JsCheckInOutcome;
             physiqueStuck(history: JsHistory, plan: Array<JsPlanItem>, checkIns: Array<JsCheckIn>, prior: Array<JsAdvice>, today: string): Array<JsAdvice>;
-            physiqueApplyMoreWork(payloadJson: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange;
+            physiqueApplyMoreWork(payloadJson: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, choice?: Nullable<string>, injured?: Array<string>): JsPlanChange;
+            physiqueMoreWorkChoices(payloadJson: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, injured?: Array<string>): Array<string>;
+            joints(): Array<JsJoint>;
+            jointLoad(exercise: JsExercise): Array<string>;
+            injuryLoaded(exercise: JsExercise, injured: Array<string>): Array<string>;
+            injuryAffected(plan: Array<JsPlanItem>, exercises: Array<JsExercise>, mode: string, injured: Array<string>): Array<JsAffected>;
+            injuryAlternatives(exercise: JsExercise, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, mode: string, injured: Array<string>): Array<string>;
+            injurySwap(exercise: JsExercise, choice: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, mode: string, injured: Array<string>): JsPlanChange;
+            injuryOffered(alternatives: Array<string>, injured: Array<string>): Array<string>;
+            injuryShows(payloadJson: string, exercises: Array<JsExercise>, injured: Array<string>, choices?: Array<string>): boolean;
             physiqueApplySwap(payloadJson: string, choice: string, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange;
             physiqueWeeklySets(plan: Array<JsPlanItem>, exercises: Array<JsExercise>, group: string): number;
             muscleProgressRows(history: JsHistory, plan: Array<JsPlanItem>, checkIns: Array<JsCheckIn>, today: string): Array<JsMuscleRow>;
             welcomeBack(leftOn: Nullable<string>, today: string, hasPlan: boolean, firstSessionOn: Nullable<string>): boolean;
             coachingReEntryShows(mode: string, createdAt: string, history: JsHistory): boolean;
             repsToBeat(item: JsPlanItem, history: JsHistory, setNumber: number, today: string): number;
-            repsToBeatWithSkips(item: JsPlanItem, history: JsHistory, setNumber: number, today: string, skips: Array<JsSkip>): number;
+            repsToBeatWithSkips(item: JsPlanItem, history: JsHistory, setNumber: number, today: string, skips: Array<JsSkip>, injured?: Array<string>): number;
             bodybuildingProgress(history: JsHistory, plan: Array<JsPlanItem>, today: string): Array<JsExerciseTrend>;
             planBuilderBuild(days: Array<number>, picks: Array<JsBuilderPick>, priorities: Array<string>, variant: number): JsPlanDraft;
             planBuilderAlternatives(name: string, draft: JsPlanDraft, picks: Array<JsBuilderPick>, day: Nullable<number>): Array<JsLibraryExercise>;
@@ -1053,10 +1062,11 @@ export declare namespace JsExerciseTrend {
     }
 }
 export declare class JsCoachSettings {
-    constructor(defaultRpe: number, changePlates: boolean);
+    constructor(defaultRpe: number, changePlates: boolean, injured?: Array<string>);
     get defaultRpe(): number;
     get changePlates(): boolean;
-    copy(defaultRpe?: number, changePlates?: boolean): JsCoachSettings;
+    get injured(): Array<string>;
+    copy(defaultRpe?: number, changePlates?: boolean, injured?: Array<string>): JsCoachSettings;
     toString(): string;
     hashCode(): number;
     equals(other: Nullable<any>): boolean;
@@ -1065,6 +1075,38 @@ export declare namespace JsCoachSettings {
     /** @deprecated $metadata$ is used for internal purposes, please don't use it in your code, because it can be removed at any moment */
     namespace $metadata$ {
         const constructor: abstract new () => JsCoachSettings;
+    }
+}
+export declare class JsJoint {
+    constructor(name: string, label: string);
+    get name(): string;
+    get label(): string;
+    copy(name?: string, label?: string): JsJoint;
+    toString(): string;
+    hashCode(): number;
+    equals(other: Nullable<any>): boolean;
+}
+export declare namespace JsJoint {
+    /** @deprecated $metadata$ is used for internal purposes, please don't use it in your code, because it can be removed at any moment */
+    namespace $metadata$ {
+        const constructor: abstract new () => JsJoint;
+    }
+}
+export declare class JsAffected {
+    constructor(exerciseId: number, name: string, joints: Array<string>, isMainLift: boolean);
+    get exerciseId(): number;
+    get name(): string;
+    get joints(): Array<string>;
+    get isMainLift(): boolean;
+    copy(exerciseId?: number, name?: string, joints?: Array<string>, isMainLift?: boolean): JsAffected;
+    toString(): string;
+    hashCode(): number;
+    equals(other: Nullable<any>): boolean;
+}
+export declare namespace JsAffected {
+    /** @deprecated $metadata$ is used for internal purposes, please don't use it in your code, because it can be removed at any moment */
+    namespace $metadata$ {
+        const constructor: abstract new () => JsAffected;
     }
 }
 export declare class JsWeeklyPoint {

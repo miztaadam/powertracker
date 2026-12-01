@@ -143,14 +143,33 @@ export const setAdditionLine = (a: SetAdditionUi) => `One more set of ${a.name} 
 /** "Add Pec deck on Thursday, 3 × 8–12 @ 8". */
 export const newExerciseLine = (n: NewExerciseUi) => `Add ${n.name} on ${dayName(n.weekday)}, ${n.sets} × ${n.repsLow}–${n.repsHigh} @ ${formatRpe(n.rpe)}`
 
+/** Over a selection of exercises (1.28): "Add one of these on Thursday, 3 × 8–12 @ 8". Each is added with the same numbers. */
+export const choiceLine = (n: NewExerciseUi) => `Add one of these on ${dayName(n.weekday)}, ${n.sets} × ${n.repsLow}–${n.repsHigh} @ ${formatRpe(n.rpe)}`
+
 /**
  * A lagging body part (stage 3): what the coach would add, one line each, then the body part's weekly sets before and
- * after. Nothing changes until "Add to plan".
+ * after. Nothing changes until "Add to plan". Where it adds an exercise and there are two or more to choose from
+ * (1.28), the card lists them, the coach's pick first, one button each as the stuck exercise's card has, and the one
+ * tapped is added.
  */
-function MoreWorkCard({ detail, onApply, onDismiss }: { detail: Extract<CardDetail, { kind: 'moreWork' }>; onApply: () => void; onDismiss: () => void }) {
+function MoreWorkCard({ detail, onApply, onDismiss }: { detail: Extract<CardDetail, { kind: 'moreWork' }>; onApply: (choice?: string) => void; onDismiss: () => void }) {
+  const weekly = `${groupName(detail.group)}: ${detail.weeklyBefore} → ${detail.weeklyAfter} sets a week`
+  if (detail.newExercise && detail.choices.length >= 2) {
+    return (
+      <AdviceCard tone="info" icon={<FitnessCenterIcon />} tag="More work" title={`${groupName(detail.group)} is lagging`} body={choiceLine(detail.newExercise)} secondaryAction="Dismiss" onSecondary={onDismiss}>
+        {/* Whichever is chosen, the body part's week is the same: each is added with the same sets. */}
+        <p className="coach-muted body-medium">{weekly}</p>
+        <div className="coach-swaps">
+          {detail.choices.map((name) => (
+            <SecondaryButton key={name} text={`Add ${name}`} onClick={() => onApply(name)} compact />
+          ))}
+        </div>
+      </AdviceCard>
+    )
+  }
   const lines = detail.newExercise ? [newExerciseLine(detail.newExercise)] : detail.addSets.map(setAdditionLine)
   return (
-    <AdviceCard tone="info" icon={<FitnessCenterIcon />} tag="More work" title={`${groupName(detail.group)} is lagging`} primaryAction="Add to plan" onPrimary={onApply} secondaryAction="Dismiss" onSecondary={onDismiss}>
+    <AdviceCard tone="info" icon={<FitnessCenterIcon />} tag="More work" title={`${groupName(detail.group)} is lagging`} primaryAction="Add to plan" onPrimary={() => onApply()} secondaryAction="Dismiss" onSecondary={onDismiss}>
       <ul className="coach-list">
         {lines.map((line) => (
           <li key={line} className="coach-list-row">
@@ -158,7 +177,7 @@ function MoreWorkCard({ detail, onApply, onDismiss }: { detail: Extract<CardDeta
           </li>
         ))}
       </ul>
-      <p className="coach-muted body-medium">{`${groupName(detail.group)}: ${detail.weeklyBefore} → ${detail.weeklyAfter} sets a week`}</p>
+      <p className="coach-muted body-medium">{weekly}</p>
     </AdviceCard>
   )
 }
@@ -209,7 +228,7 @@ function SkipCard({ detail, reason, onSwap, onDismiss }: { detail: Extract<CardD
 /** One card of the Coach feed: what kind of advice, what to do, the coach's reason, the figures behind it, Apply and Dismiss. */
 export function CoachAdviceCard({ card, onApply, onDismiss, side = 'POWERLIFTING' }: CoachAdviceCardProps) {
   const { advice, detail } = card
-  if (detail.kind === 'moreWork') return <MoreWorkCard detail={detail} onApply={() => onApply()} onDismiss={onDismiss} />
+  if (detail.kind === 'moreWork') return <MoreWorkCard detail={detail} onApply={(choice) => onApply(choice)} onDismiss={onDismiss} />
   if (detail.kind === 'swap') return <SwapCard detail={detail} onSwap={(choice) => onApply(choice)} onDismiss={onDismiss} />
   if (detail.kind === 'skip') return <SkipCard detail={detail} reason={advice.reason} onSwap={(choice) => onApply(choice)} onDismiss={onDismiss} />
   const look = lookFor(advice.type, advice.lift, detail)

@@ -1738,3 +1738,59 @@ describe('backup version 8', () => {
     expect((await db.sets.toArray())[0]?.splitSides).toEqual(split)
   })
 })
+
+// 1.29: the joints marked as injured are a setting, in the backup with no new version.
+describe('the injured joints in the backup (1.29)', () => {
+  type FileJson = Record<string, unknown> & { version: number; settings: Record<string, unknown> }
+
+  it('are written only when there are any, last in the settings, and restored', async () => {
+    const db = await openDb()
+    await buildSampleDb(db)
+    // None marked: no key, so the file is the one there was before 1.29.
+    const plain = JSON.parse(encodeBackup(await exportBackup(db, EXPORTED_AT))) as FileJson
+    expect('injured' in plain.settings).toBe(false)
+    expect(plain.version).toBe(BACKUP_VERSION)
+
+    // Stored out of order: written in the joints' own order, as Android writes them.
+    await updateSettings(db, (s) => ({ ...s, injured: ['KNEE', 'SHOULDER'] }))
+    const text = encodeBackup(await exportBackup(db, EXPORTED_AT))
+    const json = JSON.parse(text) as FileJson
+    expect(json.settings.injured).toEqual(['SHOULDER', 'KNEE'])
+    expect(Object.keys(json.settings).at(-1)).toBe('injured')
+    expect(json.version).toBe(BACKUP_VERSION)
+
+    const file = decodeOk(text)
+    await updateSettings(db, (s) => ({ ...s, injured: [] }))
+    await restoreBackup(db, file)
+    expect((await getSettings(db)).injured).toEqual(['SHOULDER', 'KNEE'])
+    // What is read is what was written.
+    expect(JSON.parse(encodeBackup(await exportBackup(db, EXPORTED_AT)))).toEqual(json)
+  })
+
+  it('a joint this app does not know is left out, and a file without the key takes the marks off', async () => {
+    const db = await openDb()
+    await buildSampleDb(db)
+    await updateSettings(db, (s) => ({ ...s, injured: ['KNEE'] }))
+    const json = JSON.parse(encodeBackup(await exportBackup(db, EXPORTED_AT))) as FileJson
+    const later = { ...json, settings: { ...json.settings, injured: ['KNEE', 'LITTLE_TOE'] } }
+    await restoreBackup(db, decodeOk(JSON.stringify(later)))
+    expect((await getSettings(db)).injured).toEqual(['KNEE'])
+
+    const { injured: _injured, ...older } = json.settings
+    await restoreBackup(db, decodeOk(JSON.stringify({ ...json, settings: older })))
+    expect((await getSettings(db)).injured).toEqual([])
+    // Not a list of names: the file is turned away, nothing changed.
+    const r = decodeBackup(JSON.stringify({ ...json, settings: { ...json.settings, injured: 'KNEE' } }))
+    expect(r.ok).toBe(false)
+  })
+
+  it('an app from before 1.29 reads a file that has them: the key is one it ignores', async () => {
+    const db = await openDb()
+    await buildSampleDb(db)
+    await updateSettings(db, (s) => ({ ...s, injured: ['WRIST'] }))
+    const text = encodeBackup(await exportBackup(db, EXPORTED_AT))
+    // The same reader, told the file's version is the newest it knows: it is read, not "too new".
+    expect(decodeBackup(text, BACKUP_VERSION).ok).toBe(true)
+  })
+})
+

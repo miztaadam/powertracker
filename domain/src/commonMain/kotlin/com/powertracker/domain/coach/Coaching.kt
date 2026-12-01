@@ -1,5 +1,6 @@
 package com.powertracker.domain.coach
 
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.history.HistoryStats
 import com.powertracker.domain.model.Advice
 import com.powertracker.domain.model.AdviceType
@@ -77,7 +78,7 @@ object Coaching {
         return when (mode) {
             TrainingMode.POWERLIFTING -> kept
             // An easing back in that does not count on this side (made on the other side) holds no SWAP back.
-            TrainingMode.BODYBUILDING -> kept + PhysiqueCoach.stuck(history, plan.on(mode), checkIns, feedFor(priorAdvice, mode, history) + kept, today)
+            TrainingMode.BODYBUILDING -> kept + PhysiqueCoach.stuck(history, plan.on(mode), checkIns, feedFor(priorAdvice, mode, history) + kept, today, settings.injured)
         }
     }
 
@@ -112,14 +113,22 @@ object Coaching {
         plan: List<PlanItem>,
         today: LocalDate,
         priorAdvice: List<Advice> = emptyList(),
+        injured: Set<Joint> = emptySet(),
     ): CheckInOutcome {
         val side = TrainingMode.BODYBUILDING
-        val outcome = PhysiqueCoach.afterCheckIn(checkIn, history, plan.on(side), today, priorAdvice.filter { it.mode == side })
+        val outcome = PhysiqueCoach.afterCheckIn(checkIn, history, plan.on(side), today, priorAdvice.filter { it.mode == side }, injured)
         return outcome.copy(advice = outcome.advice.map { it.copy(mode = side) })
     }
 
-    fun afterSkip(skip: Skip, skips: List<Skip>, history: TrainingHistory, plan: List<PlanItem>, today: LocalDate, priorAdvice: List<Advice>): List<Advice> =
-        SkipCoach.afterSkip(skip, skips, history, plan, today, priorAdvice)
+    fun afterSkip(
+        skip: Skip,
+        skips: List<Skip>,
+        history: TrainingHistory,
+        plan: List<PlanItem>,
+        today: LocalDate,
+        priorAdvice: List<Advice>,
+        injured: Set<Joint> = emptySet(),
+    ): List<Advice> = SkipCoach.afterSkip(skip, skips, history, plan, today, priorAdvice, injured)
 
     fun applySkipSwap(payload: AdvicePayload.Skipped, choice: String, mode: TrainingMode, plan: List<PlanItem>, exercises: Map<Long, Exercise>): PlanChange =
         SkipCoach.applySkipSwap(payload, choice, mode, plan, exercises)

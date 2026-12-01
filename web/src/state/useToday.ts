@@ -13,6 +13,7 @@ import { grit, JsCoachSettings, JsExercise, JsHistory, JsSet, type JsLibraryExer
 import { createCustomExercise, library, recentExerciseIds, type CustomExercise } from './exercisePicker'
 import { warmUpSets, type WarmUpSet } from './warmUp'
 import { supersetHalves } from '../db/supersets'
+import { loadedJoints } from './injuries'
 import { isAssistedNewPr, invertAssistedTarget } from './assisted'
 import { isAssistedName } from '../ui/components/loadStyle'
 
@@ -84,6 +85,11 @@ export type TodayItem = {
    * one skipped today, the other is an exercise on its own.
    */
   superset?: TodaySuperset
+  /**
+   * 1.29, there only when it is not empty: the `Joint` names, among those marked as injured, that this exercise
+   * loads. The card and the folded row mark it, and the coach holds its weight.
+   */
+  injured?: readonly string[]
   /**
    * 1.17, each there only when it is not the default: the exercise's current unit (PLATES; absent is kg), which the
    * editor, the targets and the typo check are in; its stored plate setting (WHOLE or HALF; absent is OFF), which the
@@ -445,7 +451,7 @@ async function readFinished(db: GritDb, date: string): Promise<FinishSummary | n
   }
 }
 
-const coachSettings = (s: AppSettings) => new JsCoachSettings(s.defaultRpe, s.changePlates)
+const coachSettings = (s: AppSettings) => new JsCoachSettings(s.defaultRpe, s.changePlates, s.injured)
 
 const withoutId = (row: AdviceRow): AdviceRow => {
   const { id: _id, ...rest } = row
@@ -678,7 +684,7 @@ function build(d: Stored, l: Local): Pick<TodayState, 'sessionId' | 'items' | 'e
     const open = newest?.status === 'OPEN' ? newest : undefined
     // On the bodybuilding side Apply fills in the reps to beat for the set about to be logged. Under a pain hold the aim is
     // not reset to the low end of the range, so the skips go too.
-    const applyReps = open && plan && jsSkips ? grit.repsToBeatWithSkips(planItemToJs(plan), d.history, sets.length + 1, d.date, jsSkips) : (open?.target.reps ?? 0)
+    const applyReps = open && plan && jsSkips ? grit.repsToBeatWithSkips(planItemToJs(plan), d.history, sets.length + 1, d.date, jsSkips, d.settings.injured) : (open?.target.reps ?? 0)
     return {
       exercise,
       planned: plan,
@@ -696,6 +702,7 @@ function build(d: Stored, l: Local): Pick<TodayState, 'sessionId' | 'items' | 'e
       warmUp: warmUpOpen ? warmUpSets(exercise, editor.weightKg, plan?.reps ?? editor.reps, d.settings.changePlates) : [],
       warmUpDone: l.warmUpDone[exercise.id] ?? l.warmUpDone[standInOf.get(exercise.id) ?? exercise.id] ?? NONE_TICKED,
       ...unitKey(unit),
+      ...(loadedJoints(exercise, d.settings.injured).length > 0 ? { injured: loadedJoints(exercise, d.settings.injured) } : {}),
       ...(offered && plateCount !== 'OFF' ? { plateCount } : {}),
       ...(offered ? { plateOffered: true } : {}),
       ...(singleSided ? { singleSided: true } : {}),
@@ -927,6 +934,9 @@ export function useToday(db: GritDb, today: () => string, onSetLogged?: (isMainO
         current.plan,
         current.settings.defaultRpe,
         current.settings.changePlates,
+        // 1.29: marking a joint as injured, or taking the mark off, asks again: today's open targets were deleted with
+        // the change, and are worked out again held or not.
+        current.settings.injured,
         current.skips.map((s) => [s.id, s.date, s.reason]),
         // 1.17: a change of an exercise's plate setting asks again (the coach then reads it in its new unit). Only the
         // exercises counting plates are in the key, so a kg-only lifter's passes are as they were.

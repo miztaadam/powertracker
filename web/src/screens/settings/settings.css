@@ -115,6 +115,25 @@ label.settings-row {
   padding: 0;
 }
 
+/* Injuries (1.29): eight body parts as chips that wrap, as wide as their words, and what marking one does under them. */
+.settings-injuries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.settings-injuries-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.settings-injuries-row .gr-chip-face {
+  margin: 0;
+  padding: 0 var(--space-4);
+}
+
 .settings-text,
 .settings-status p {
   margin: 0;

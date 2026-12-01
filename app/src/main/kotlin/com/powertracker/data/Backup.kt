@@ -11,6 +11,7 @@ import com.powertracker.data.db.SessionEntity
 import com.powertracker.data.db.SetEntity
 import com.powertracker.data.db.SkipEntity
 import com.powertracker.data.db.StrictPressUpgrade
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.model.AdviceStatus
 import com.powertracker.domain.model.AdviceType
 import com.powertracker.domain.library.MuscleGroup
@@ -38,6 +39,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class BackupSettings(
     val changePlates: Boolean,
@@ -59,6 +61,12 @@ data class BackupSettings(
     /** epochDay, or null until the side is first left. */
     val powerliftingLeftOn: Long? = null,
     val bodybuildingLeftOn: Long? = null,
+    /**
+     * 1.29, with no new backup version: the `Joint` names marked as injured. Written only when there are any, so a
+     * lifter with none has the file there was before; an older app drops the key as it does any setting it does not
+     * know. A name this app does not know (a later app's joint) is left out on restore.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val injured: List<String> = emptyList(),
 ) {
     fun toAppSettings() = AppSettings(
         changePlates = changePlates,
@@ -74,6 +82,7 @@ data class BackupSettings(
         bodybuildingTrainingDays = bodybuildingTrainingDays.map { DayOfWeek(it) }.toSet(),
         powerliftingLeftOn = powerliftingLeftOn?.let(LocalDate::fromEpochDays),
         bodybuildingLeftOn = bodybuildingLeftOn?.let(LocalDate::fromEpochDays),
+        injured = injured.mapNotNull { name -> Joint.entries.firstOrNull { it.name == name } }.toSet(),
     )
 
     companion object {
@@ -82,6 +91,7 @@ data class BackupSettings(
             s.restAlert.name, s.webRestAlert, s.showStrictPress,
             s.trainingMode.name, s.bodybuildingTrainingDays.sorted().map { it.isoDayNumber },
             s.powerliftingLeftOn?.toEpochDays(), s.bodybuildingLeftOn?.toEpochDays(),
+            s.injured.sorted().map { it.name },
         )
     }
 }

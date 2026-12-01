@@ -23,6 +23,7 @@ import { RpeInfoButton } from '../library/RpeSheet'
 import { MAX_KG, MAX_REPS, MAX_RPE, MIN_RPE, entryMessage, parseEntry, weightKind, type EntryKind } from './entry'
 import { LastTime } from './LastTime'
 import { WarmUp } from './WarmUp'
+import { WEIGHT_HELD, injuryMark } from '../../state/injuries'
 import { warmUpSets } from '../../state/warmUp'
 import { SkipMenu } from './SkipToday'
 import './today.css'
@@ -180,6 +181,9 @@ export function ExerciseCard({ item, position, count, weightStepKg, changePlates
           <SkipMenu name={item.exercise.name} onSkipToday={onSkipToday} onSwapToday={onSwapToday} onOpenHistory={onOpenHistory} onCountPlates={onCountPlates} singleSided={item.singleSided} onToggleSingleSided={onToggleSingleSided} />
         </span>
       </div>
+
+      {/* 1.29: it loads a joint marked as injured: said under the name, with what the coach does about it. */}
+      {item.injured && <p className="today-injury label-medium">{`${injuryMark(item.injured)} · ${WEIGHT_HELD}`}</p>}
 
       {item.suggestion && (
         <CoachSuggestion
@@ -651,6 +655,9 @@ export function ExerciseRow({
               item.sets.length > 0 && <Pill text={`${item.sets.length} ${item.sets.length === 1 ? 'set' : 'sets'}`} />
             )}
           </span>
+          {/* 1.29: it loads a joint marked as injured. Several words, so it is a part of its own: beside the plan where
+              there is room, under it where there is not, and wrapping at its spaces on the narrowest row. */}
+          {item.injured && <Pill text={injuryMark(item.injured)} tone="warning" className="today-injury-pill" />}
         </span>
       </button>
       {/* Beside the row's button, not inside it: reading the guide must not open the card. On a narrow row the two stack,

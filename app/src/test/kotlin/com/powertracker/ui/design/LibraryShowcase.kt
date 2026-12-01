@@ -90,7 +90,7 @@ fun RpeSheetShowcase() = SheetShowcase { RpeContent(onClose = {}) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetShowcase(behind: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+internal fun SheetShowcase(behind: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
         behind()

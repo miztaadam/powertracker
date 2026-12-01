@@ -28,6 +28,7 @@ export {
   setTrainingMode,
   updateSettings,
   withFirstSide,
+  withInjury,
   withTrainingDayToggled,
   withTrainingMode,
   type AppSettings,

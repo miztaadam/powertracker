@@ -1,5 +1,7 @@
 package com.powertracker.domain.coach
 
+import com.powertracker.domain.injury.Injuries
+import com.powertracker.domain.injury.JointLoad
 import com.powertracker.domain.history.HistoryStats
 import com.powertracker.domain.model.Advice
 import com.powertracker.domain.model.AdvicePayload
@@ -101,7 +103,13 @@ object Coach {
 
         val kept = candidates.filter { advice ->
             val lift = advice.lift
-            notRepeated(advice, priorAdvice, today) &&
+            // 1.29: a main lift that loads an injured joint is held on purpose: it has not stalled and is no weak point
+            // to build up now.
+            val heldForInjury = lift != null && (advice.type == AdviceType.STALL || advice.type == AdviceType.WEAK_POINT) &&
+                JointLoad.LIFTS.getValue(lift).any { it in settings.injured }
+            // Nor is a card made that would add an exercise that loads one. The stall rule leaves those out of its own
+            // list; this is the same reading a stored card gets when it is drawn, so the two cannot disagree.
+            !heldForInjury && Injuries.shows(advice.payload, emptyMap(), settings.injured) && notRepeated(advice, priorAdvice, today) &&
                 !stallCoolingDown(advice, priorAdvice, today) &&
                 (lift == null || (hasMinimumHistory(lift, stats, history) && !shownThisWeek(lift, priorAdvice, today)))
         }
@@ -149,7 +157,8 @@ object Coach {
             val lift = exercise.mainLift
             if (lift != null && !hasMinimumHistory(lift, stats, history)) return@mapNotNull null
             val free = ProgressionRule.target(item, exercise, currentStats, settings, today) ?: return@mapNotNull null
-            val target = if (SkipCoach.held(item.exerciseId, skips, history, today)) ProgressionRule.held(free, item, currentStats, today, PlateStack.step(exercise.plateCount)) else free
+            // A pain skip holds it, or (1.29) it loads a joint marked as injured.
+            val target = if (Injuries.held(item.exerciseId, skips, history, today, settings.injured)) ProgressionRule.held(free, item, currentStats, today, PlateStack.step(exercise.plateCount)) else free
             val eased = ReturnRule.ease(target, item, exercise, current, TrainingMode.POWERLIFTING, settings, today)
             clamp(eased, item, exercise, currentStats, all, settings, today, deload, reEntry)
         }

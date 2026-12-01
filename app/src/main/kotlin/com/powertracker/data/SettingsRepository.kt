@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.powertracker.domain.coach.CoachSettings
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.model.TrainingMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -48,8 +49,16 @@ data class AppSettings(
      * only: it is not in the backup (owner, option A), so a restore leaves it on, its default.
      */
     val vibrateOnTaps: Boolean = true,
+    /**
+     * The joints the lifter has marked as injured (1.29), for the coach to work around
+     * ([com.powertracker.domain.injury.Injuries]). In the backup; an older app ignores it.
+     */
+    val injured: Set<Joint> = emptySet(),
 ) {
-    fun coach(): CoachSettings = CoachSettings(defaultRpe = defaultRpe, changePlates = changePlates)
+    fun coach(): CoachSettings = CoachSettings(defaultRpe = defaultRpe, changePlates = changePlates, injured = injured)
+
+    /** [joint] marked as injured, or no longer. */
+    fun withInjury(joint: Joint, injured: Boolean): AppSettings = copy(injured = if (injured) this.injured + joint else this.injured - joint)
 
     /** The training days of the side the app is on. */
     val activeTrainingDays: Set<DayOfWeek>
@@ -189,6 +198,8 @@ class SettingsRepository(context: Context) {
         val POWERLIFTING_LEFT_ON = stringPreferencesKey("powerliftingLeftOn")
         val BODYBUILDING_LEFT_ON = stringPreferencesKey("bodybuildingLeftOn")
         val VIBRATE_ON_TAPS = booleanPreferencesKey("vibrateOnTaps")
+        /** Joint names, comma-separated (1.29); absent or empty for none. */
+        val INJURED = stringPreferencesKey("injured")
         val GUIDE_SEEN = booleanPreferencesKey("guide_seen")
         val FINISHED_SESSION = stringPreferencesKey("finished_session")
 
@@ -209,6 +220,7 @@ class SettingsRepository(context: Context) {
                 powerliftingLeftOn = this[POWERLIFTING_LEFT_ON]?.let(::parseDate),
                 bodybuildingLeftOn = this[BODYBUILDING_LEFT_ON]?.let(::parseDate),
                 vibrateOnTaps = this[VIBRATE_ON_TAPS] ?: d.vibrateOnTaps,
+                injured = this[INJURED]?.let(::parseJoints) ?: d.injured,
             )
         }
 
@@ -228,6 +240,7 @@ class SettingsRepository(context: Context) {
             writeDate(POWERLIFTING_LEFT_ON, s.powerliftingLeftOn)
             writeDate(BODYBUILDING_LEFT_ON, s.bodybuildingLeftOn)
             this[VIBRATE_ON_TAPS] = s.vibrateOnTaps
+            if (s.injured.isNotEmpty()) this[INJURED] = s.injured.sorted().joinToString(",") { it.name } else remove(INJURED)
         }
 
         fun androidx.datastore.preferences.core.MutablePreferences.writeDate(key: Preferences.Key<String>, date: LocalDate?) {
@@ -235,6 +248,10 @@ class SettingsRepository(context: Context) {
         }
 
         fun parseDate(text: String): LocalDate? = runCatching { LocalDate.parse(text) }.getOrNull()
+
+        /** A name that is no joint this app knows (a later app's) is left out. */
+        fun parseJoints(text: String): Set<Joint> =
+            text.split(",").mapNotNull { name -> Joint.entries.firstOrNull { it.name == name } }.toSet()
 
         fun parseDays(text: String): Set<DayOfWeek> =
             text.split(",").filter { it.isNotBlank() }.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet()

@@ -6,6 +6,9 @@ import com.powertracker.domain.coach.AccessoryMap
 import com.powertracker.domain.coach.BodybuildingCoach
 import com.powertracker.domain.coach.Coach
 import com.powertracker.domain.coach.Coaching
+import com.powertracker.domain.injury.Injuries
+import com.powertracker.domain.injury.Joint
+import com.powertracker.domain.injury.JointLoad
 import com.powertracker.domain.coach.PhysiqueCoach
 import com.powertracker.domain.coach.WarmUp
 import com.powertracker.domain.model.AdvicePayload
@@ -214,6 +217,8 @@ object GritDomain {
         plan: Array<JsPlanItem>,
         today: String,
         prior: Array<JsAdvice>,
+        /** 1.29: the `Joint` names marked as injured: no alternative that loads one. */
+        injured: Array<String> = emptyArray(),
     ): Array<JsAdvice> = Coaching.afterSkip(
         skip.toDomain(),
         skips.map { it.toDomain() },
@@ -221,6 +226,7 @@ object GritDomain {
         plan.map { it.toDomain() },
         parseDate("today", today),
         prior.map { it.toDomain() },
+        jointsOf(injured),
     ).map { it.toJs() }.toTypedArray()
 
     /**
@@ -281,9 +287,17 @@ object GritDomain {
      * advice stamped BODYBUILDING, a note for every other lagging group, and the OPEN MORE_WORK advice of [prior] now
      * DISMISSED (store those with the check-in).
      */
-    fun physiqueAfterCheckIn(checkIn: JsCheckIn, history: JsHistory, plan: Array<JsPlanItem>, today: String, prior: Array<JsAdvice>): JsCheckInOutcome =
+    fun physiqueAfterCheckIn(
+        checkIn: JsCheckIn,
+        history: JsHistory,
+        plan: Array<JsPlanItem>,
+        today: String,
+        prior: Array<JsAdvice>,
+        /** 1.29: the `Joint` names marked as injured: no set more on, and no new exercise from, what loads one. */
+        injured: Array<String> = emptyArray(),
+    ): JsCheckInOutcome =
         Coaching.afterCheckIn(
-            checkIn.toDomain(), history.toDomain(), plan.map { it.toDomain() }, parseDate("today", today), prior.map { it.toDomain() },
+            checkIn.toDomain(), history.toDomain(), plan.map { it.toDomain() }, parseDate("today", today), prior.map { it.toDomain() }, jointsOf(injured),
         ).toJs()
 
     /** The SWAP advice for the bodybuilding plan's stuck exercises (also part of [coachingEvaluateWithCheckIns]). */
@@ -293,12 +307,70 @@ object GritDomain {
             prior.map { it.toDomain() }.forSide(TrainingMode.BODYBUILDING), parseDate("today", today),
         ).map { it.toJs() }.toTypedArray()
 
-    /** A MORE_WORK advice's stored payload ([payloadJson]) applied to the bodybuilding side of [plan]. */
-    fun physiqueApplyMoreWork(payloadJson: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange =
+    /**
+     * A MORE_WORK advice's stored payload ([payloadJson]) applied to the bodybuilding side of [plan]. [choice] (1.28) is
+     * the exercise picked from [physiqueMoreWorkChoices] in place of the card's own; null or absent for the card's.
+     */
+    fun physiqueApplyMoreWork(
+        payloadJson: String,
+        plan: Array<JsPlanItem>,
+        exercises: Array<JsExercise>,
+        choice: String? = null,
+        injured: Array<String> = emptyArray(),
+    ): JsPlanChange =
         PhysiqueCoach.applyMoreWork(
             payloadOf<AdvicePayload.MoreWork>("payloadJson", payloadJson), plan.map { it.toDomain() },
-            exercises.map { it.toDomain() }.associateBy { it.id },
+            exercises.map { it.toDomain() }.associateBy { it.id }, choice, jointsOf(injured),
         ).toJs()
+
+    /** The exercises a MORE_WORK card ([payloadJson]) offers to choose from, best first ([PhysiqueCoach.moreWorkChoices]). */
+    fun physiqueMoreWorkChoices(payloadJson: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, injured: Array<String> = emptyArray()): Array<String> =
+        PhysiqueCoach.moreWorkChoices(
+            payloadOf<AdvicePayload.MoreWork>("payloadJson", payloadJson), plan.map { it.toDomain() },
+            exercises.map { it.toDomain() }.associateBy { it.id }, jointsOf(injured),
+        ).toTypedArray()
+
+    // ---- working around an injury (1.29) ----
+
+    /** Every joint a lifter can mark as injured, in the order to list them. */
+    fun joints(): Array<JsJoint> = Joint.entries.map { JsJoint(it.name, it.label) }.toTypedArray()
+
+    /** The `Joint` names [exercise] loads ([JointLoad.of]). */
+    fun jointLoad(exercise: JsExercise): Array<String> = JointLoad.of(exercise.toDomain()).map { it.name }.toTypedArray()
+
+    /** The `Joint` names among [injured] that [exercise] loads, in the joints' own order; empty when it loads none. */
+    fun injuryLoaded(exercise: JsExercise, injured: Array<String>): Array<String> =
+        JointLoad.loaded(exercise.toDomain(), jointsOf(injured)).map { it.name }.toTypedArray()
+
+    /** [mode]'s planned exercises that load one of [injured], each once, in plan order ([Injuries.affected]). */
+    fun injuryAffected(plan: Array<JsPlanItem>, exercises: Array<JsExercise>, mode: String, injured: Array<String>): Array<JsAffected> =
+        Injuries.affected(plan.map { it.toDomain() }, exercises.map { it.toDomain() }.associateBy { it.id }, parseEnum<TrainingMode>("mode", mode), jointsOf(injured))
+            .map { JsAffected(it.exercise.id.toInt(), it.exercise.name, it.joints.map { j -> j.name }.toTypedArray(), it.exercise.isMainLift) }.toTypedArray()
+
+    /** The exercises to swap [exercise] for on [mode]'s side, none loading one of [injured] ([Injuries.alternatives]). */
+    fun injuryAlternatives(exercise: JsExercise, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, mode: String, injured: Array<String>): Array<String> =
+        Injuries.alternatives(
+            exercise.toDomain(), plan.map { it.toDomain() }, exercises.map { it.toDomain() }.associateBy { it.id },
+            parseEnum<TrainingMode>("mode", mode), jointsOf(injured),
+        ).toTypedArray()
+
+    /** [exercise] swapped for [choice], one of [injuryAlternatives] as they are now ([Injuries.swap]). */
+    fun injurySwap(exercise: JsExercise, choice: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>, mode: String, injured: Array<String>): JsPlanChange =
+        Injuries.swap(
+            exercise.toDomain(), choice, plan.map { it.toDomain() }, exercises.map { it.toDomain() }.associateBy { it.id },
+            parseEnum<TrainingMode>("mode", mode), jointsOf(injured),
+        ).toJs()
+
+    /** The names of a stored card's [alternatives] the coach may still offer ([Injuries.offered]). */
+    fun injuryOffered(alternatives: Array<String>, injured: Array<String>): Array<String> =
+        Injuries.offered(alternatives.toList(), jointsOf(injured)).toTypedArray()
+
+    /** Whether a stored card ([payloadJson]) still has something to offer with [injured] marked ([Injuries.shows]). */
+    fun injuryShows(payloadJson: String, exercises: Array<JsExercise>, injured: Array<String>, choices: Array<String> = emptyArray()): Boolean =
+        Injuries.shows(
+            payloadOf<AdvicePayload>("payloadJson", payloadJson), exercises.map { it.toDomain() }.associateBy { it.id },
+            jointsOf(injured), choices.toList(),
+        )
 
     /** A SWAP advice's stored payload ([payloadJson]) applied with [choice], one of its alternatives. */
     fun physiqueApplySwap(payloadJson: String, choice: String, plan: Array<JsPlanItem>, exercises: Array<JsExercise>): JsPlanChange =
@@ -346,8 +418,8 @@ object GritDomain {
      * As [repsToBeat], with every stored skip: while a pain skip holds the exercise there is no increase, so the reps
      * carry on from last time instead of starting again at the low end.
      */
-    fun repsToBeatWithSkips(item: JsPlanItem, history: JsHistory, setNumber: Int, today: String, skips: Array<JsSkip>): Int =
-        BodybuildingCoach.repsToBeat(item.toDomain(), history.toDomain(), setNumber, parseDate("today", today), skips.map { it.toDomain() })
+    fun repsToBeatWithSkips(item: JsPlanItem, history: JsHistory, setNumber: Int, today: String, skips: Array<JsSkip>, injured: Array<String> = emptyArray()): Int =
+        BodybuildingCoach.repsToBeat(item.toDomain(), history.toDomain(), setNumber, parseDate("today", today), skips.map { it.toDomain() }, jointsOf(injured))
 
     /** The bodybuilding side's Progress rows: one per exercise in the bodybuilding plan, in plan order. */
     fun bodybuildingProgress(history: JsHistory, plan: Array<JsPlanItem>, today: String): Array<JsExerciseTrend> =

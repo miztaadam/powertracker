@@ -1,6 +1,8 @@
 package com.powertracker.domain.coach
 
 import com.powertracker.domain.e1rm.E1rm
+import com.powertracker.domain.injury.Injuries
+import com.powertracker.domain.injury.Joint
 import com.powertracker.domain.history.HistoryStats
 import com.powertracker.domain.history.lastTime
 import com.powertracker.domain.model.Advice
@@ -91,7 +93,8 @@ object BodybuildingCoach {
             .mapNotNull { item ->
                 val exercise = history.exercises[item.exerciseId]?.takeUnless { it.archived } ?: return@mapNotNull null
                 // The break's re-entry clamp eases a first-time weight itself: never a second 0.85.
-                val held = SkipCoach.held(item.exerciseId, skips, history, today)
+                // A pain skip holds it, or (1.29) it loads a joint marked as injured.
+                val held = Injuries.held(item.exerciseId, skips, history, today, settings.injured)
                 val target = target(item, exercise, current, settings, today, easeOldHistory = reEntry == null, held = held)
                     ?: return@mapNotNull null
                 val eased = ReturnRule.ease(target, item, exercise, current, TrainingMode.BODYBUILDING, settings, today)
@@ -104,10 +107,10 @@ object BodybuildingCoach {
      * top of the range; the low end the first time, after an increase, and for a set not done last time. While a pain
      * skip in [skips] holds the exercise there is no increase, so no return to the low end either.
      */
-    fun repsToBeat(item: PlanItem, history: TrainingHistory, setNumber: Int, today: LocalDate, skips: List<Skip> = emptyList()): Int {
+    fun repsToBeat(item: PlanItem, history: TrainingHistory, setNumber: Int, today: LocalDate, skips: List<Skip> = emptyList(), injured: Set<Joint> = emptySet()): Int {
         // Last time's sets in the current unit; the pain hold reads every set.
         val last = lastSets(item.exerciseId, history.inCurrentUnits(), today) ?: return item.reps
-        if (earnedIncrease(last, item) && !SkipCoach.held(item.exerciseId, skips, history, today)) return item.reps
+        if (earnedIncrease(last, item) && !Injuries.held(item.exerciseId, skips, history, today, injured)) return item.reps
         val set = last.getOrNull(setNumber - 1) ?: return item.reps
         return minOf(set.reps + 1, high(item))
     }

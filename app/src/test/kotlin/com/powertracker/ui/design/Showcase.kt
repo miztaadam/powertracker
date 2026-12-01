@@ -399,5 +399,7 @@ fun SettingsShowcase(strictPress: Boolean = false, bodybuilding: Boolean = false
             trainingMode = if (bodybuilding) TrainingMode.BODYBUILDING else TrainingMode.POWERLIFTING,
         ),
         onUpdate = {}, onExport = {}, onRestore = {}, onBack = {},
+        // 1.29: the Injuries section is drawn where there is someone to store a mark, as on the real screen.
+        onInjury = { _, _ -> },
     )
 }

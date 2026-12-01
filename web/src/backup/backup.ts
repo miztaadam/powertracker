@@ -16,7 +16,7 @@ import type {
   TrainingMode,
 } from '../db/schema'
 import { plateCountOf, setUnit, sideOf } from '../db/schema'
-import { DEFAULT_SETTINGS, settingsFromRows, type AppSettings } from '../db/settings'
+import { DEFAULT_SETTINGS, knownJoints, settingsFromRows, type AppSettings } from '../db/settings'
 import { applyStrictPressUpgrade } from '../db/strictPressUpgrade'
 import { inGroupOrder } from '../db/checkIns'
 import { planItemToJs } from '../db/mapping'
@@ -149,6 +149,8 @@ export async function exportBackup(db: Dexie, nowMs: number): Promise<BackupFile
         bodybuildingTrainingDays: [...settings.bodybuildingTrainingDays].sort((a, b) => a - b),
         powerliftingLeftOn: settings.powerliftingLeftOn == null ? null : isoToEpochDay(settings.powerliftingLeftOn),
         bodybuildingLeftOn: settings.bodybuildingLeftOn == null ? null : isoToEpochDay(settings.bodybuildingLeftOn),
+        // 1.29: only when there are any, last, as Android writes it.
+        ...(settings.injured.length > 0 ? { injured: knownJoints(settings.injured) } : {}),
       },
       exercises: exercises.map((e) => ({
         id: e.id,
@@ -263,7 +265,7 @@ function parseBackup(root: Obj): BackupFile {
     o.settings,
     'settings',
     ['changePlates', 'defaultRpe', 'trainingDays', 'appLock', 'restMainSec', 'restAccessorySec'],
-    ['restAlert', 'webRestAlert', 'showStrictPress', 'trainingMode', 'bodybuildingTrainingDays', 'powerliftingLeftOn', 'bodybuildingLeftOn'],
+    ['restAlert', 'webRestAlert', 'showStrictPress', 'trainingMode', 'bodybuildingTrainingDays', 'powerliftingLeftOn', 'bodybuildingLeftOn', 'injured'],
     // A setting this app does not know is ignored, so a later app can add one without older apps turning its backups
     // away (1.6 rejected them). Known settings are still checked; unknown keys anywhere else are still corrupt.
     'ignore',
@@ -288,6 +290,8 @@ function parseBackup(root: Obj): BackupFile {
           : [...DEFAULT_SETTINGS.bodybuildingTrainingDays],
       powerliftingLeftOn: 'powerliftingLeftOn' in s ? nullable(s, 'powerliftingLeftOn', int) : null,
       bodybuildingLeftOn: 'bodybuildingLeftOn' in s ? nullable(s, 'bodybuildingLeftOn', int) : null,
+      // Absent when none are marked (and in every file from before 1.29), so the key is kept out of what was read too.
+      ...('injured' in s ? { injured: list(s.injured, 'injured', (x) => (typeof x === 'string' ? x : bad('injured: expected string'))) } : {}),
     },
     exercises: list(o.exercises, 'exercises', (v, p) => {
       const e = obj(v, p, ['id', 'name', 'category', 'parentLift', 'muscles', 'isBuiltIn', 'archived'], ['plateCount', 'singleSided'])
@@ -591,6 +595,8 @@ function mapBackup(file: BackupFile): Mapped {
       bodybuildingLeftOn: leftOn(st.bodybuildingLeftOn),
       // Not in the backup (owner, option A): a restore puts it back on, its default, as on Android.
       vibrateOnTaps: DEFAULT_SETTINGS.vibrateOnTaps,
+      // 1.29: none in an older file; a joint this app does not know (a later app's) is left out, as on Android.
+      injured: knownJoints(st.injured ?? []),
     },
   }
 }
