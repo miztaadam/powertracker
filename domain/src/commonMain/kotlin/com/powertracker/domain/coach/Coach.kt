@@ -107,7 +107,8 @@ object Coach {
             // to build up now.
             val heldForInjury = lift != null && (advice.type == AdviceType.STALL || advice.type == AdviceType.WEAK_POINT) &&
                 JointLoad.LIFTS.getValue(lift).any { it in settings.injured }
-            // Nor is a stalled lift given accessories that load one, whichever lift it is: the card is not made.
+            // Nor is a card made that would add an exercise that loads one. The stall rule leaves those out of its own
+            // list; this is the same reading a stored card gets when it is drawn, so the two cannot disagree.
             !heldForInjury && Injuries.shows(advice.payload, emptyMap(), settings.injured) && notRepeated(advice, priorAdvice, today) &&
                 !stallCoolingDown(advice, priorAdvice, today) &&
                 (lift == null || (hasMinimumHistory(lift, stats, history) && !shownThisWeek(lift, priorAdvice, today)))

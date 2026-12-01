@@ -1,6 +1,7 @@
 package com.powertracker.domain.coach
 
 import com.powertracker.domain.history.HistoryStats
+import com.powertracker.domain.injury.Injuries
 import com.powertracker.domain.model.AccessoryPrescription
 import com.powertracker.domain.model.Advice
 import com.powertracker.domain.model.AdvicePayload
@@ -56,7 +57,9 @@ object StallRule {
             ?.key
 
         val owned = currentAccessoryNames.map { it.lowercase() }.toSet()
-        fun notPlanned(options: List<AccessoryOption>) = options.filter { it.exerciseName.lowercase() !in owned }
+        // Nor is one offered that loads a joint marked as injured (a front squat for a squat, with the wrist marked).
+        fun notPlanned(options: List<AccessoryOption>) =
+            options.filter { it.exerciseName.lowercase() !in owned && Injuries.allows(it.exerciseName, settings.injured) }
         val forMiss = notPlanned(AccessoryMap.options(lift, miss))
         // Everything for this miss point is already planned: offer the lift's other options; with none left, say nothing.
         val options = forMiss.ifEmpty { notPlanned(AccessoryMap.allOptions(lift)) }

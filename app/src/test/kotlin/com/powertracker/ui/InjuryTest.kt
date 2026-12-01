@@ -25,6 +25,7 @@ import com.powertracker.ui.coach.CoachViewModel
 import com.powertracker.ui.coach.InjuryNote
 import com.powertracker.ui.plan.PlanViewModel
 import com.powertracker.ui.today.TodayViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -123,6 +124,44 @@ class InjuryTest {
     }
 
     private fun item(vm: TodayViewModel, id: Long) = vm.state.value.items.first { it.exercise.id == id }
+
+    /** Holds an insert back while [gate] is set: the coach's pass that makes it is then still running. */
+    private class SlowAdvice(db: com.powertracker.data.db.AppDatabase) : AdviceRepository(db) {
+        @Volatile var gate: CompletableDeferred<Unit>? = null
+        @Volatile var waiting = false
+
+        override suspend fun insert(advice: List<Advice>) {
+            gate?.let {
+                waiting = true
+                it.await()
+            }
+            super.insert(advice)
+        }
+    }
+
+    @Test
+    fun today_aPassStillRunningWhenTheMarksChange_leavesNoTargetOfItsOwnBehind() {
+        val slow = SlowAdvice(db)
+        advice = slow
+        mark(Joint.KNEE)
+        val vm = todayVm()
+        await("the held target") { squatTargets() == listOf(100.0) }
+
+        // The knee was a slip of the thumb and the hip was meant: one off and the other on, quickly. The pass for
+        // "nothing marked" has worked out five more and is about to store it when the hip is marked.
+        val gate = CompletableDeferred<Unit>()
+        slow.gate = gate
+        mark(Joint.KNEE, false)
+        await("the pass for no marks, about to store") { slow.waiting }
+        mark(Joint.HIP)
+        slow.gate = null
+        gate.complete(Unit)
+
+        // The squat loads the hip: its target is the held one, not the five more the earlier pass stored late.
+        await("the held target, for the hip") { squatTargets() == listOf(100.0) }
+        await("the chip") { (item(vm, squat.id).suggestion?.payload as? AdvicePayload.Target)?.weightKg == 100.0 }
+        assertEquals(listOf(Joint.HIP), item(vm, squat.id).injured)
+    }
 
     @Test
     fun today_marksWhatLoadsTheJoint_andItsTargetIsWorkedOutAgainHeld_andAgainWhenTheMarkComesOff() {

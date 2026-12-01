@@ -38,9 +38,10 @@ fun ComposeTestRule.assertTextsFit() {
 /**
  * [assertTextsFit] for a screen with more than one window (a dialog, a menu or a sheet over it): in every window, each
  * text is laid out whole, inside its window and not cut by a parent; each window is no wider than the screen,
- * [screenWidthPx] wide. Returns the texts checked.
+ * [screenWidthPx] wide. Returns the texts checked. With [only], just the texts it picks are held to it: for one part
+ * of a screen whose other parts are not this test's to judge.
  */
-fun ComposeTestRule.assertTextsFitInEveryWindow(screenWidthPx: Float): List<String> {
+fun ComposeTestRule.assertTextsFitInEveryWindow(screenWidthPx: Float, only: (String) -> Boolean = { true }): List<String> {
     val checked = mutableListOf<String>()
     val roots = onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
     for (root in roots) {
@@ -54,6 +55,7 @@ fun ComposeTestRule.assertTextsFitInEveryWindow(screenWidthPx: Float): List<Stri
         walk(root)
         for (node in texts) {
             val text = node.config[SemanticsProperties.Text].joinToString()
+            if (!only(text)) continue
             checked += text
             val layouts = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)

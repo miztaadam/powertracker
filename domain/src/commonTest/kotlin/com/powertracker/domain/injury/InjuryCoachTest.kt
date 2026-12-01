@@ -25,6 +25,7 @@ import com.powertracker.domain.model.CheckIn
 import com.powertracker.domain.model.LoggedSession
 import com.powertracker.domain.model.LoggedSet
 import com.powertracker.domain.model.MainLift
+import com.powertracker.domain.model.MissPoint
 import com.powertracker.domain.model.NewExercise
 import com.powertracker.domain.model.PlanItem
 import com.powertracker.domain.model.SetAddition
@@ -225,19 +226,21 @@ class InjuryCoachTest {
     }
 
     @Test
-    fun aStalledLift_isNotGivenAccessoriesThatLoadAMarkedJoint() {
+    fun aStalledLift_isGivenNoAccessoryThatLoadsAMarkedJoint() {
         val now = day(28)
-        val deadliftFlat = history(start) { for (w in 0 until 5) session(w * 7) { deadlift(180.0, 5) } }
-        fun stall(settings: CoachSettings) = Coaching.evaluate(POWERLIFTING, deadliftFlat, emptyList(), settings, now, emptyList()).filter { it.type == AdviceType.STALL }
-        val free = stall(settings()).single()
-        val names = (free.payload as AdvicePayload.Accessories).items.map { it.exerciseName }
-        // The joints its accessories load that the deadlift itself does not: marked, the lift is not held, and the card
-        // is still not made, because applying it would add an exercise that loads the joint.
-        val beside = names.flatMap { JointLoad.of(Library.find(it)!!) }.toSet() - JointLoad.LIFTS.getValue(MainLift.DEADLIFT)
-        for (joint in beside) assertEquals(emptyList(), stall(settings(joint)), "$joint, $names")
-        // A joint none of them loads changes nothing.
-        val untouched = Joint.entries.first { joint -> names.none { loads(it, joint) } && joint !in JointLoad.LIFTS.getValue(MainLift.DEADLIFT) }
-        assertEquals(listOf(free.payload), stall(settings(untouched)).map { it.payload })
+        // A squat stuck at 140, missed out of the hole: a pause squat, a front squat and a split squat are for that.
+        val squatFlat = history(start) { for (w in 0 until 5) session(w * 7) { squat(140.0, 5, miss = MissPoint.FLOOR) } }
+        fun stall(settings: CoachSettings) = Coaching.evaluate(POWERLIFTING, squatFlat, emptyList(), settings, now, emptyList())
+            .filter { it.type == AdviceType.STALL }
+            .map { (it.payload as AdvicePayload.Accessories).items.map { item -> item.exerciseName } }
+        assertEquals(listOf(listOf("Pause squat", "Front squat", "Bulgarian split squat")), stall(settings()))
+        // The squat does not load the wrist and the front squat's rack does: the squat is not held, and the card is
+        // made without the front squat.
+        assertTrue(loads("Front squat", WRIST) && WRIST !in JointLoad.LIFTS.getValue(MainLift.SQUAT))
+        assertEquals(listOf(listOf("Pause squat", "Bulgarian split squat")), stall(settings(WRIST)))
+        // A joint none of them loads changes nothing; one the squat loads holds the squat, so it has not stalled.
+        assertEquals(stall(settings()), stall(settings(Joint.NECK)))
+        assertEquals(emptyList(), stall(settings(KNEE)))
     }
 
     // ---- a way round, and the stored cards ----

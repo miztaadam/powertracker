@@ -363,6 +363,9 @@ class TodayViewModel(
 
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
+    /** The injuries the coach's last pass read; null before the first. Read and written by that one coroutine only. */
+    private var passInjured: Set<com.powertracker.domain.injury.Joint>? = null
+
     /** What the coach's pass is keyed by; [plates] is each plate-counting exercise's (id, setting). */
     private data class CoachKey(
         val mode: TrainingMode,
@@ -433,6 +436,12 @@ class TodayViewModel(
                     // A view model kept from an earlier day (the screen keys a new one per day) must not
                     // store targets dated that day any more.
                     if (today() != date) return@collect
+                    // Marking a body part forgets today's open targets and then changes the setting (setInjury). A pass
+                    // still running at that moment stores targets worked out for the marks as they were, after the
+                    // forgetting: so when the marks differ from the last pass's, they are forgotten once more here, in
+                    // turn with the passes, before this one works them out.
+                    if (passInjured != null && passInjured != coach.injured) advice.forgetOpenTargets(date)
+                    passInjured = coach.injured
                     val prior = advice.all()
                     // Each side has its own targets: one for the other side does not stand in for this one. Each unit
                     // has its own too: a kg target stored today does not stand in for the plate one, nor the other way.

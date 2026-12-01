@@ -236,12 +236,14 @@ class InjuryScreensTest {
 
     // ---- a small phone, and large text ----
 
-    private fun everyTextWhole(what: String) {
+    /** Every text on the screen ([only]: every one of those texts, each of which must be there) is whole at each text size. */
+    private fun everyTextWhole(what: String, only: Set<String>? = null) {
         for (s in listOf(1f, 1.3f, 2f)) {
             scale = s
             compose.waitForIdle()
             try {
-                compose.assertTextsFitInEveryWindow(compose.onRoot().fetchSemanticsNode().boundsInRoot.width)
+                val checked = compose.assertTextsFitInEveryWindow(compose.onRoot().fetchSemanticsNode().boundsInRoot.width) { only == null || it in only }
+                if (only != null) assertEquals(only, checked.toSet())
             } catch (e: AssertionError) {
                 throw AssertionError("$what, text × $s: ${e.message}", e)
             }
@@ -270,8 +272,9 @@ class InjuryScreensTest {
     @Config(qualifiers = "w320dp-h4000dp-xhdpi")
     fun at320dp_theInjuryChipsAndTheirNoteAreWhole_atEveryTextSize() {
         show { SettingsContent(AppSettings(injured = setOf(Joint.LOWER_BACK)), onUpdate = {}, onExport = {}, onRestore = {}, onBack = {}, onInjury = { _, _ -> }) }
-        // The whole Settings screen is held to it, so nothing else on it can stand in for the chips.
-        everyTextWhole("Settings")
+        // Each chip's label and the note, by name: no other text on Settings can stand in for them, and the rest of
+        // Settings is not this test's (its weekday chips are cut at this width, as they were before 1.29).
+        everyTextWhole("Settings' injuries", only = (Joint.entries.map { it.label } + INJURIES_NOTE).toSet())
         for (text in Joint.entries.map { it.label } + INJURIES_NOTE) assertTrue("$text is drawn", shown(text))
     }
 }

@@ -82,6 +82,32 @@ describe('an injury on Today', () => {
     })
   })
 
+  it('oneMarkOffAndAnotherOnAtOnce_leavesNoRaiseBehind', async () => {
+    await story()
+    await startSession(db, TODAY)
+    await setInjury(db, 'KNEE', true, TODAY)
+    show()
+    expect(await screen.findByText('Loads your knee · weight held')).toBeInTheDocument()
+    const squatTargets = async () =>
+      (await db.advice.toArray()).filter((a) => a.type === 'TARGET' && a.payloadJson.includes(`"exerciseId":${squat},`)).map((a) => JSON.parse(a.payloadJson).weightKg)
+    await waitFor(async () => expect(await squatTargets()).toEqual([100]))
+
+    // A slip of the thumb put right, several times over: one mark off and the other on without waiting for the
+    // screen in between. The pass that read "nothing marked" must not leave its five more behind.
+    for (let round = 0; round < 4; round++) {
+      const [off, on] = round % 2 === 0 ? ['KNEE', 'HIP'] : ['HIP', 'KNEE']
+      const first = setInjury(db, off, false, TODAY)
+      await setInjury(db, on, true, TODAY)
+      await first
+    }
+    expect((await getSettings(db)).injured).toEqual(['KNEE'])
+    expect(await screen.findByText('Loads your knee · weight held')).toBeInTheDocument()
+    await waitFor(async () => expect(await squatTargets()).toEqual([100]))
+    // And it stays so once every pass has had its turn.
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await squatTargets()).toEqual([100])
+  })
+
   it('twoJoints_areBothNamed', async () => {
     await story()
     await startSession(db, TODAY)
