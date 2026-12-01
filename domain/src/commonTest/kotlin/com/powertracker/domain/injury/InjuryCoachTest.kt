@@ -241,6 +241,12 @@ class InjuryCoachTest {
         // A joint none of them loads changes nothing; one the squat loads holds the squat, so it has not stalled.
         assertEquals(stall(settings()), stall(settings(Joint.NECK)))
         assertEquals(emptyList(), stall(settings(KNEE)))
+
+        // A card made two weeks before the wrist was marked, still open, has the front squat in it: it is not shown
+        // while the mark is on, and no second card is made beside it for the lifter to find two of after Healed.
+        val earlier = Coaching.evaluate(POWERLIFTING, squatFlat, emptyList(), settings(), now, emptyList()).single { it.type == AdviceType.STALL }.copy(createdAt = day(14))
+        assertFalse(Injuries.shows(earlier.payload, emptyMap(), setOf(WRIST)))
+        assertEquals(emptyList(), Coaching.evaluate(POWERLIFTING, squatFlat, emptyList(), settings(WRIST), now, listOf(earlier)).filter { it.type == AdviceType.STALL })
     }
 
     // ---- a way round, and the stored cards ----
