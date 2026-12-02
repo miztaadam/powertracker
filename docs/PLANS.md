@@ -6,12 +6,13 @@ Tracks active work, recent releases, and archived design/execution plans.
 
 | Plan | Status | Scope | Notes |
 |---|---|---|---|
-| [exec-plans/2026-12-01-harness-and-1.30-polish.md](exec-plans/2026-12-01-harness-and-1.30-polish.md) | Ready for review | Repo harness, docs gardening, and v1.30 cross-app UI/UX polish | Branch `release-1.30-polish-and-harness` (waiting for owner `"publish"`) |
+| *(None currently active)* | — | — | Latest completed plan: [exec-plans/2026-12-01-harness-and-1.30-polish.md](exec-plans/2026-12-01-harness-and-1.30-polish.md) |
 
 ## Recent Releases (in [next-update.md](next-update.md))
 
 | Version | Date | Summary |
 |---|---|---|
+| 1.30 | 2026-12-02 | Agent harness, docs gardening, interactive Progress charts (both apps), web sheet drag-to-dismiss & touch polish, narrow Android Settings fix |
 | 1.29 | 2026-12-01 | Working around an injury (joint load map, swap on Plan, held weights on Today, Coach card) |
 | 1.28 | 2026-12-01 | Lagging body part card offers a selection of exercises to add (up to 3) |
 | 1.27 | 2026-11-29 | Swap for today, BW/DB/Assisted labels & progression, Today exercise history |

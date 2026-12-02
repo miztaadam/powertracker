@@ -1,7 +1,7 @@
 # Harness, Docs Gardening & v1.30 UI/UX Polish
 
-- **Status:** Ready for review
-- **Branch:** `release-1.30-polish-and-harness`
+- **Status:** Published (`main` `583ca61`, 2026-12-02)
+- **Branch:** `release-1.30-polish-and-harness` (merged `--no-ff` into `main`)
 - **Target version:** `1.30` (Android `versionCode` 50)
 
 ## Goal
