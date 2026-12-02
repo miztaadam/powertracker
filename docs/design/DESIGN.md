@@ -110,7 +110,7 @@ card stay, as the hairline at reduced strength. State outlines are not card bord
 - `StatTile` — labelled figure with a note; with `onClick` it is a button with a chevron (lift tiles open the lift's history). Three lift tiles share a row; with strict press shown they go two to a row.
 - `PlateStrip` — one side of the bar drawn in IPF colours plus "25 + 25 + 15 + 2.5". `PlateStripNote` — the same block in words when there is nothing to draw ("Can't load 181 kg exactly").
 - `RestTimerBar` — countdown, progress line, −30 s, +30 s, Skip; docks above the bottom bar. The same rest shows as an ongoing notification (`platform/RestTimerService`): barbell status icon, accent tint, "Rest" with a countdown, +30 s and Skip.
-- `LineChart`, `Sparkline`, `BarStrip`, `ChartSeries` — e1RM over time with legend and latest values (the legend wraps when four lifts do not fit one line) (a null value is a week with no reading; the line runs across it); tiny trend line; a row of bars for one quantity per week (volume), with the figure in text beside it. Give `Sparkline` a `minSpan` when a flat trend must look flat (the stall card uses 5% of the lift).
+- `LineChart`, `Sparkline`, `BarStrip`, `ChartSeries` — e1RM over time with legend and latest values (the legend wraps when four lifts do not fit one line) (a null value is a week with no reading; the line runs across it); tapping or scrubbing across `LineChart` inspects individual points (crosshair, active dots, and date + per-series values in the legend) and returns to latest on release or second tap; tiny trend line; a row of bars for one quantity per week (volume), with the figure in text beside it. Give `Sparkline` a `minSpan` when a flat trend must look flat (the stall card uses 5% of the lift).
 - `RatioBar` — lift ratio against its typical range.
 - `EmptyState` — icon, title, body, optional action.
 - `PtBottomBar` (in `ui/AppShell.kt`) — five tabs (Today, Coach, Progress, Exercises, Plan), accent indicator on the current one. They fit a 360 dp phone with every label whole.
@@ -121,6 +121,7 @@ card stay, as the hairline at reduced strength. State outlines are not card bord
 - `ExerciseBrowser` (in `ui/library/`) — the browsing the picker and the Exercises tab share: search, the two chip rows, rows with the info button. By muscle it is the picker's tile grid, or (`MuscleFilter.DROPDOWN`, the tab) a "Muscles" chip with a drop-down arrow leading the equipment chips. That chip opens a sheet of the 18 muscle groups, two to a row, each a 48 dp row with a checkbox (accent when ticked, like the switches); the list is then every exercise that works any ticked group, within the search and the other chips. Ticked groups sit under the chip rows as tonal chips with a cross (tap to take one away), wrapping instead of scrolling, then a quiet "Clear"; the "Muscles" chip turns tonal and counts them ("Muscles · 2"). With none ticked and nothing searched, the catalogue is listed under its body areas.
 - `ExercisesScreen` (in `ui/library/`) — the Exercises tab: "<N> exercises" over the title, then the browser. A row or its info button opens the form guide's sheet with `GuideActions` kept in view under the scrolling guide, below the safety line: the primary "Add to plan" and, only while today's session is open, the tonal "Add to today" to its left. "Add to plan" turns the sheet into the day chooser: "Which day?" over one tonal button per training day (all seven when none are set). The outcome is a snackbar on the tab, with "Open Plan" or "Open Today" when something was added. Mockups `exercises-*`, `exercises-muscles-*`, `exercise-guide-actions-*` and `exercise-day-chooser-*`.
 - `LockScreen` (in `ui/lock/`) — what stands in for the app while app lock holds it shut: the Grit icon, one line on why, one primary button (Unlock; Continue when the phone has no screen lock). Mockups `lock-*` and `lock-no-screen-lock-*`.
+- `ModeLabel` (in `Headers.kt` / `ModeLabel.tsx`) — compact 10 sp / 10 px uppercase `BODYBUILDING` pill under top-level headers while Bodybuilding mode is on (deliberately smaller than body text, per owner mockup option C).
 
 ## Launcher icon
 
@@ -168,7 +169,8 @@ the committed PNGs run `UPDATE_SCREENSHOTS=1 npm run e2e` and look at them.
 The exercise library is in `web/src/screens/library/`: `InfoButton`, `FormGuideSheet` and
 `ExercisePicker`, as on Android. `Dialog` has two more variants for them: `screen` fills the phone
 (the picker), `sheet` rises from the bottom edge (the form guide, drawn at the end of the page so it
-can open from inside a row or another dialog). With one dialog over another, Escape closes the one
+can open from inside a row or another dialog) and supports 1:1 drag-to-dismiss when scrolled to the
+top. With one dialog over another, Escape closes the one
 on top. The picker's chip rows scroll sideways; its rows are a button to pick and the info button
 beside it. The muscle grid and its list are as on Android (`.lib-muscles`, `.lib-muscle`). Mockups: `exercise-picker-*`, `exercise-picker-muscle-*`, `form-guide-*` and `form-guide-end-*`, rendered by
 `web/e2e/screenshots.spec.ts`.

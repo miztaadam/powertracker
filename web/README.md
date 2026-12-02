@@ -40,7 +40,7 @@ UPDATE_SCREENSHOTS=1 npm run e2e -- --trace off
 
 ## Deployment (Vercel)
 
-The project is configured but not yet created or deployed.
+Live at https://grit-jet.vercel.app (updates automatically from pushes to `main`; other branches get a private preview build).
 
 - Root directory: `web/`
 - Build command: `npm run build`
