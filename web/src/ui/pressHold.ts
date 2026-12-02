@@ -28,6 +28,8 @@ export const PRESS_TARGETS = [
   '.lib-muscle',
   '.lib-option',
   '.bb-row',
+  '.settings-link',
+  '.tpl-row',
   '.gr-tab',
   '.today-row',
   'label.settings-row',

@@ -826,4 +826,91 @@ describe('charts that fill in', () => {
       }
     }
   })
+
+  it('inspects individual points on tap/drag and returns to latest when cleared', () => {
+    const { container } = render(
+      <LineChart
+        series={[
+          { name: 'Squat', color: 'blue', values: [160, 170, 180] },
+          { name: 'Bench', color: 'orange', values: [100, null, 110] },
+        ]}
+        xLabels={['1 Oct', '', '15 Oct']}
+        pointLabels={['1 Oct', '8 Oct', '15 Oct']}
+      />,
+    )
+    const legend = within(container.querySelector<HTMLElement>('.gr-legend')!)
+    // At rest: shows latest values and no date pill or crosshair.
+    expect(legend.getByText('180')).toBeInTheDocument()
+    expect(legend.getByText('110')).toBeInTheDocument()
+    expect(container.querySelector('.gr-plot-cursor')).toBeNull()
+    expect(container.querySelector('.gr-legend-date')).toBeNull()
+
+    const plot = container.querySelector<HTMLElement>('.gr-plot-lines')!
+    vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 136,
+      width: 200,
+      height: 136,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    // Tap middle point (index 1: Squat 170, Bench null -> "—", date "8 Oct").
+    fireEvent.pointerDown(plot, { pointerId: 1, pointerType: 'touch', clientX: 100 })
+    fireEvent.pointerUp(plot, { pointerId: 1, pointerType: 'touch', clientX: 100 })
+    expect(legend.getByText('170')).toBeInTheDocument()
+    expect(legend.getByText('—')).toBeInTheDocument()
+    expect(legend.getByText('8 Oct')).toBeInTheDocument()
+    expect(container.querySelector('.gr-plot-cursor')).not.toBeNull()
+
+    // Second tap on same point clears back to latest.
+    fireEvent.pointerDown(plot, { pointerId: 2, pointerType: 'touch', clientX: 100 })
+    fireEvent.pointerUp(plot, { pointerId: 2, pointerType: 'touch', clientX: 100 })
+    expect(legend.getByText('180')).toBeInTheDocument()
+    expect(legend.getByText('110')).toBeInTheDocument()
+    expect(container.querySelector('.gr-plot-cursor')).toBeNull()
+  })
+})
+
+describe('Dialog sheet drag-to-dismiss', () => {
+  it('dismisses on a downward drag past the threshold and snaps back on a short drag', () => {
+    const onDismiss = vi.fn()
+    render(
+      <Dialog open title="Form guide" variant="sheet" onDismiss={onDismiss}>
+        <p>Body</p>
+      </Dialog>,
+    )
+    const panel = screen.getByRole('dialog')
+
+    // Short drag (30 px) snaps back and does not dismiss.
+    fireEvent.pointerDown(panel, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(panel, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 130 })
+    fireEvent.pointerUp(panel, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 130 })
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    // Long drag (160 px) dismisses the sheet cleanly.
+    fireEvent.pointerDown(panel, { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(panel, { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 260 })
+    fireEvent.pointerUp(panel, { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 260 })
+    expect(onDismiss).toHaveBeenCalledOnce()
+  })
+
+  it('does not drag-dismiss when the sheet content is scrolled down', () => {
+    const onDismiss = vi.fn()
+    render(
+      <Dialog open title="Form guide" variant="sheet" onDismiss={onDismiss}>
+        <p>Body</p>
+      </Dialog>,
+    )
+    const panel = screen.getByRole('dialog')
+    Object.defineProperty(panel, 'scrollTop', { value: 40, configurable: true })
+
+    fireEvent.pointerDown(panel, { pointerId: 3, pointerType: 'touch', clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(panel, { pointerId: 3, pointerType: 'touch', clientX: 100, clientY: 280 })
+    fireEvent.pointerUp(panel, { pointerId: 3, pointerType: 'touch', clientX: 100, clientY: 280 })
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
 })

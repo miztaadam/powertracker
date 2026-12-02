@@ -120,31 +120,26 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
       replaces everything on that phone: restore the other phone's file and check the data matches.
 - [ ] **9. Back closes what is open.** On Exercises, open a form guide and go Back (button or edge swipe): the guide
       closes and you are still on Exercises.
-- [ ] **10. This release's own changes.** 1.29, both apps, either side: working around an injury. Plan, Settings,
+- [ ] **10. This release's own changes.** 1.30, both apps:
+      - **Chart point inspection (both apps):** on Progress, tap or drag your finger across the e1RM chart (and the
+        Bodyweight chart if you have entries): a crosshair and highlighted dot follow your finger while the legend
+        updates to that week's exact numbers and date; releasing a drag (or tapping the same spot again) returns to
+        latest, and vertical page scrolling still feels normal.
+      - **Drag-to-dismiss sheets (web):** open a Form guide (ⓘ), RPE guide, or Injury swap sheet, and swipe straight
+        down from near the top: it tracks your finger 1:1 and closes past the threshold (a short tug snaps back, and
+        scrolling inside a long guide still scrolls normally).
+      - **Settings at large text (Android):** on Plan, Settings, confirm all 7 weekday chips, Rest alert options, and
+        Backup buttons stay whole even at large system font sizes, and tapping Guide gives press feedback.
+      - **Backup format unchanged (version 8):** no migration needed.
+      **And 1.29, both apps, either side, if you have not checked it yet:** working around an injury. Plan, Settings,
       **Injuries**: tap a body part (say Shoulder). On Plan, each exercise that loads it now has "LOADS YOUR
       SHOULDER" over its name; open the ⋮ menu of an accessory that has it and tap **Swap to work around it**: pick
       one, and it takes that exercise's place with the same sets and reps. On Today, an exercise that loads it says
       "Loads your shoulder · weight held", and the coach's target for it is last time's weight, not more. On Coach
       there is a card "Working around your shoulder" naming what in your plan loads it; tap **Healed**: the marks go
-      and the coach raises weights again. The backup is unchanged (version 8).
-      **And 1.28, both apps, bodybuilding side, if you have not checked it yet:** after a check-in that marks a body
-      part as lagging, open Coach. Where the card adds a new exercise it now reads "Add one of these on …" with up
-      to three buttons ("Add Lateral raise", …). Tap one: it says "Added … to Wednesday", the card goes, and Plan
-      has that exercise on that day and not the other two. (A card that adds a set to exercises you already do has
-      no list, as before.)
-      **And 1.27, both apps, if you have not checked it yet:**
-      - **Swap for today:** on Today with a session open, open a planned exercise's ⋮ menu and tap **Swap for today**:
-        pick an alternative and confirm the original is skipped for today (your weekly Plan is untouched) and the
-        replacement opens right away.
-      - **Exercise history from Today:** open any exercise's ⋮ menu on Today and tap **Exercise history** to check its
-        recent sessions, then press Back to return to Today.
-      - **Bodyweight / Dumbbell / Assisted labels:** check that Chest dip / Pull-up shows `BW` (or `BW + 10`) and
-        `"0 = bodyweight, or enter added kg"`, dumbbells show `"Weight per dumbbell (each hand)"`, and Assisted dip /
-        Assisted pull-up shows `"30 assist"` and `"Assistance weight · less is stronger"` (and treats lower assistance
-        as a PR / going up on Progress / lowers assistance when you hit the top of the rep range).
-      - **Backup format unchanged (version 8):** no migration needed.
+      and the coach raises weights again.
 
-The full list, feature by feature (216 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a
+The full list, feature by feature (217 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a
 release touched a feature and you want that feature's own checks.
 
 ## Where things are

@@ -272,9 +272,10 @@ class InjuryScreensTest {
     @Config(qualifiers = "w320dp-h4000dp-xhdpi")
     fun at320dp_theInjuryChipsAndTheirNoteAreWhole_atEveryTextSize() {
         show { SettingsContent(AppSettings(injured = setOf(Joint.LOWER_BACK)), onUpdate = {}, onExport = {}, onRestore = {}, onBack = {}, onInjury = { _, _ -> }) }
-        // Each chip's label and the note, by name: no other text on Settings can stand in for them, and the rest of
-        // Settings is not this test's (its weekday chips are cut at this width, as they were before 1.29).
-        everyTextWhole("Settings' injuries", only = (Joint.entries.map { it.label } + INJURIES_NOTE).toSet())
-        for (text in Joint.entries.map { it.label } + INJURIES_NOTE) assertTrue("$text is drawn", shown(text))
+        // 1.30: weekday chips wrap cleanly alongside injuries so every label on Settings fits whole at 320 dp up to 2x text.
+        everyTextWhole("Settings")
+        for (text in Joint.entries.map { it.label } + INJURIES_NOTE + listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")) {
+            assertTrue("$text is drawn", shown(text))
+        }
     }
 }

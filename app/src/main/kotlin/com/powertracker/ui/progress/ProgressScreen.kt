@@ -302,7 +302,7 @@ private fun TrendCard(state: ProgressState, onRange: (ChartRange) -> Unit) {
         Eyebrow("Weekly best e1RM")
         if (series.isNotEmpty()) {
             val drawn = rememberDrawIn(state.range, LINE_DRAW_MS)
-            SeriesChart(series, axisLabels(state.weeks), drawn = drawn::value)
+            SeriesChart(series, axisLabels(state.weeks), drawn = drawn::value, pointLabels = pointLabels(state.weeks))
         } else {
             // The range selector stays, so a longer range is one tap away.
             Text(

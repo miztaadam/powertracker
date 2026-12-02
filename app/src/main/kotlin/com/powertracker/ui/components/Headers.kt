@@ -71,7 +71,7 @@ fun ScreenHeader(
 /** Names a group of content inside a screen, with an optional action on the right. */
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
         Eyebrow(title, Modifier.weight(1f).semantics { heading() }, color = MaterialTheme.colorScheme.onSurfaceVariant)
         action?.invoke()
     }

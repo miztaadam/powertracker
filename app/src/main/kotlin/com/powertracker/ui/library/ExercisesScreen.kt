@@ -114,6 +114,7 @@ fun ExercisesScreen(
             answered.value = false
         },
         snackbar = snackbar,
+        loaded = plan.loaded,
     )
 
     open?.let { entry ->
@@ -179,10 +180,11 @@ fun ExercisesContent(
     onOpen: (PickerEntry) -> Unit,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     browser: ExerciseBrowserState = rememberExerciseBrowserState(MuscleFilter.DROPDOWN),
+    loaded: Boolean = true,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { ScreenHeader("Exercises", eyebrow = "${exerciseCount(exercises)} exercises", modeLabel = true) },
+        topBar = { ScreenHeader("Exercises", eyebrow = if (loaded) "${exerciseCount(exercises)} exercises" else null, modeLabel = true) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         ExerciseBrowser(

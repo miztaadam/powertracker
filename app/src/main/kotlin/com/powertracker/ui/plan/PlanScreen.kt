@@ -375,6 +375,7 @@ fun PlanScreen(
             title = "Edit ${dayName(d.item.weekday)}",
             state = state,
             item = d.item,
+            exerciseName = state.sections.asSequence().flatMap { it.rows }.firstOrNull { it.item.id == d.item.id }?.exerciseName,
             confirmText = "Save",
             onCreateCustom = viewModel::addCustomExercise,
             onSave = { exercise, sets, reps, rpe, repsHigh ->
@@ -526,7 +527,7 @@ fun PlanContent(
                 DayCard(section, onAdd = { onAdd(section.day) }, onEdit = onEdit, onMove = onMove, onDelete = onDelete, onSuperset = onSuperset, onSwapAround = onSwapAround)
             }
             // Known bests are the powerlifting side's baselines for squat, bench and deadlift.
-            if (state.mode == TrainingMode.POWERLIFTING) item(key = "bests") {
+            if (state.loaded && state.mode == TrainingMode.POWERLIFTING) item(key = "bests") {
                 Column(Modifier.padding(top = Space.s)) {
                     SectionHeader("Known bests")
                     PtCard(contentPadding = PaddingValues(horizontal = Space.l, vertical = Space.s), spacing = 0.dp) {
@@ -571,7 +572,7 @@ private fun DayCard(
         "Rest day"
     } else {
         val sets = rows.sumOf { it.item.sets }
-        "${rows.size} ${if (rows.size == 1) "exercise" else "exercises"} · $sets sets"
+        "${rows.size} ${if (rows.size == 1) "exercise" else "exercises"} · $sets ${if (sets == 1) "set" else "sets"}"
     }
     PtCard(contentPadding = PaddingValues(start = Space.l, end = Space.s, top = Space.m, bottom = Space.s), spacing = 0.dp) {
         Row(Modifier.fillMaxWidth().padding(end = Space.s, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {

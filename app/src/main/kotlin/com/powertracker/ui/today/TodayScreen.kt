@@ -359,7 +359,10 @@ fun TodayContent(
     val leading = (if (state.sideNote != null) 1 else 0) + (if (state.welcomeBack) 1 else 0)
     val activeIndex = items.indexOf(active)
     LaunchedEffect(activeIndex, inSession) {
-        if (inSession && activeIndex >= 0) list.animateScrollToItem(if (activeIndex == 0) 0 else activeIndex + leading)
+        if (inSession && activeIndex >= 0) {
+            val target = if (activeIndex == 0) 0 else activeIndex + leading
+            if (motion) list.animateScrollToItem(target) else list.scrollToItem(target)
+        }
     }
 
     Scaffold(

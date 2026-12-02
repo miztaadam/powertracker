@@ -839,7 +839,7 @@ describe('PlanScreen add form', () => {
     add.focus()
     await pickOn('Monday', 'Squat')
     await userEvent.click((await addForm()).getByRole('button', { name: 'Add' }))
-    expect(document.activeElement).toBe(add)
+    await waitFor(() => expect(document.activeElement).toBe(add))
     await waitFor(() => expect(rowsOf(monday)).toEqual(['Squat  3 × 5 @ 8']))
   })
 

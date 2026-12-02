@@ -37,6 +37,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
@@ -149,33 +152,119 @@ private fun lineHead(points: List<Offset>, drawn: Float): Offset {
     return measure.getPosition(measure.length * drawn)
 }
 
+/** Nearest index to [target] that has a non-null reading in at least one series. */
+private fun nearestDataIndex(series: List<ChartSeries>, count: Int, target: Float): Int? {
+    var best: Int? = null
+    var bestDist = Float.POSITIVE_INFINITY
+    for (i in 0 until count) {
+        if (series.none { it.values.getOrNull(i) != null }) continue
+        val dist = kotlin.math.abs(i - target)
+        if (dist < bestDist) {
+            bestDist = dist
+            best = i
+        }
+    }
+    return best
+}
+
 /**
  * Change over time for up to four series on one shared axis. A legend with each series' latest
  * value is always shown; values are written in text colour, the dot beside them carries identity.
- * [xLabels] has one entry per point; leave entries blank to skip them.
+ * [xLabels] has one entry per point; leave entries blank to skip them. [pointLabels] carries a label
+ * for every index when inspecting a point by touch or drag.
  * [drawn] is how much of each line is drawn ([rememberDrawIn]); the legend, axes and description are always complete.
  */
 @Composable
-fun LineChart(series: List<ChartSeries>, xLabels: List<String>, modifier: Modifier = Modifier, unit: String = "kg", drawn: () -> Float = DrawnComplete) {
+fun LineChart(
+    series: List<ChartSeries>,
+    xLabels: List<String>,
+    modifier: Modifier = Modifier,
+    unit: String = "kg",
+    drawn: () -> Float = DrawnComplete,
+    pointLabels: List<String> = emptyList(),
+) {
     val scheme = MaterialTheme.colorScheme
     val pt = PowertrackerTheme.colors
     val measurer = rememberTextMeasurer()
     val axisStyle = MaterialTheme.typography.bodySmall.copy(color = pt.muted)
     val all = series.flatMap { it.values.filterNotNull() }
+    val count = series.maxOfOrNull { it.values.size } ?: 0
     val summary = series.joinToString(", ") { "${it.name} ${formatValue(it.values.lastOrNull { v -> v != null } ?: 0f)} $unit" }
+    val activeIndex = remember(series) { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    val inspected = activeIndex.value?.takeIf { it in 0 until count }
+    val inspectedDate = inspected?.let { pointLabels.getOrNull(it)?.ifBlank { null } ?: xLabels.getOrNull(it)?.ifBlank { null } }
+    val plotBounds = remember { floatArrayOf(0f, 0f) }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         // Four lifts with their figures are wider than a small phone: the legend wraps.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
             for (s in series) {
+                val shown = if (inspected != null) s.values.getOrNull(inspected) else s.values.lastOrNull { it != null }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(8.dp).background(s.color, CircleShape))
                     Text(s.name, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    Text(formatValue(s.values.lastOrNull { it != null } ?: 0f), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                    Text(shown?.let(::formatValue) ?: "—", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                 }
             }
+            if (inspectedDate != null) {
+                Text(inspectedDate, style = MaterialTheme.typography.bodySmall, color = pt.muted)
+            }
         }
-        Canvas(Modifier.fillMaxWidth().height(168.dp).clearAndSetSemantics { contentDescription = "Line chart. Latest: $summary" }) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .then(
+                    if (all.isNotEmpty() && count > 0) {
+                        Modifier.pointerInput(series) {
+                            fun pickAt(px: Float): Int? {
+                                val left = plotBounds[0]
+                                val right = plotBounds[1]
+                                if (right <= left) return nearestDataIndex(series, count, 0f)
+                                val ratio = ((px - left) / (right - left)).coerceIn(0f, 1f)
+                                val raw = if (count <= 1) 0f else ratio * (count - 1)
+                                return nearestDataIndex(series, count, raw)
+                            }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val wasActive = activeIndex.value
+                                val startIdx = pickAt(down.position.x)
+                                var dragged = false
+                                var verticalScroll = false
+                                val slop = viewConfiguration.touchSlop
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (dragged) {
+                                            activeIndex.value = null
+                                        } else if (!verticalScroll) {
+                                            activeIndex.value = if (startIdx != null && startIdx == wasActive) null else startIdx
+                                        }
+                                        break
+                                    }
+                                    val dx = change.position.x - down.position.x
+                                    val dy = change.position.y - down.position.y
+                                    if (!dragged && !verticalScroll && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) {
+                                        if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                                            dragged = true
+                                        } else {
+                                            verticalScroll = true
+                                        }
+                                    }
+                                    if (dragged) {
+                                        change.consume()
+                                        activeIndex.value = pickAt(change.position.x)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .clearAndSetSemantics { contentDescription = "Line chart. Latest: $summary" },
+        ) {
             if (all.isEmpty()) return@Canvas
             val step = niceStep(all.max() - all.min())
             val lo = floor(all.min() / step) * step
@@ -183,10 +272,11 @@ fun LineChart(series: List<ChartSeries>, xLabels: List<String>, modifier: Modifi
             val labelH = measurer.measure("0", axisStyle).size.height.toFloat()
             val left = measurer.measure(formatKg(hi.toDouble()), axisStyle).size.width + 8.dp.toPx()
             val right = size.width - 8.dp.toPx()
+            plotBounds[0] = left
+            plotBounds[1] = right
             val top = labelH / 2
             val bottom = size.height - labelH - 8.dp.toPx()
             fun y(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
-            val count = series.maxOf { it.values.size }
             fun x(i: Int) = if (count <= 1) left else left + (right - left) * i / (count - 1)
 
             var tick = lo
@@ -204,6 +294,16 @@ fun LineChart(series: List<ChartSeries>, xLabels: List<String>, modifier: Modifi
             }
             val progress = drawn()
             for (s in series) drawSeriesLine(s.values.mapIndexedNotNull { i, v -> v?.let { Offset(x(i), y(it)) } }, s.color, scheme.surface, progress)
+            if (inspected != null) {
+                val cx = x(inspected)
+                drawLine(scheme.outline.copy(alpha = 0.65f), Offset(cx, top), Offset(cx, bottom), 1.dp.toPx())
+                for (s in series) {
+                    val v = s.values.getOrNull(inspected) ?: continue
+                    val p = Offset(cx, y(v))
+                    drawCircle(scheme.surface, 7.dp.toPx(), p)
+                    drawCircle(s.color, 5.dp.toPx(), p)
+                }
+            }
         }
     }
 }

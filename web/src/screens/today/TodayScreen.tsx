@@ -186,7 +186,12 @@ export function TodayContent({ state, actions: raw, onOpenCoach, onOpenExercise,
   const activeCard = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // After any slide (stage 3): a scroll under the moving pictures would make the screen jump when they land.
-    if (inSession && activeExerciseId != null) afterTransition(() => activeCard.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
+    if (inSession && activeExerciseId != null) {
+      const reduced =
+        document.documentElement.dataset.motion === 'off' ||
+        (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      afterTransition(() => activeCard.current?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }))
+    }
   }, [inSession, activeExerciseId])
 
   // The reason sheet closes by itself if the row can no longer be skipped (a set was logged meanwhile, or it left the plan).

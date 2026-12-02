@@ -58,11 +58,13 @@ function PlanBuilderContent({ state, actions, onLeave, onDone }: ContentProps) {
   const [confirming, setConfirming] = useState(false)
   // A failed save is a plain line at the top of the draft, kept until the next try.
   const [failed, setFailed] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const saving = useRef(false)
 
   const save = async () => {
     if (saving.current) return
     saving.current = true
+    setIsSaving(true)
     try {
       const undo = await actions.save()
       if (undo != null) onDone(undo)
@@ -71,9 +73,11 @@ function PlanBuilderContent({ state, actions, onLeave, onDone }: ContentProps) {
       setFailed(true)
     } finally {
       saving.current = false
+      setIsSaving(false)
     }
   }
   const use = async () => {
+    if (saving.current) return
     setFailed(false)
     try {
       if (await actions.hasPlan()) setConfirming(true)
@@ -91,11 +95,11 @@ function PlanBuilderContent({ state, actions, onLeave, onDone }: ContentProps) {
       {step === 'days' && <DaysStep state={state} actions={actions} />}
       {step === 'exercises' && <ExercisesStep state={state} actions={actions} />}
       {step === 'bodyParts' && <BodyPartsStep state={state} actions={actions} />}
-      {step === 'draft' && state.draft && <DraftStep draft={state.draft} actions={actions} failed={failed} />}
+      {step === 'draft' && state.draft && <DraftStep draft={state.draft} actions={actions} failed={failed} saving={isSaving} />}
       <div className="pb-actions">
         {/* The first step has no step before it: Close leaves. */}
-        {number > 1 && <SecondaryButton text="Back" onClick={actions.back} />}
-        {step === 'draft' ? <PrimaryButton text="Use this plan" onClick={() => void use()} /> : <PrimaryButton text={nextText} onClick={actions.next} enabled={state.canGoOn} />}
+        {number > 1 && <SecondaryButton text="Back" onClick={actions.back} enabled={!isSaving} />}
+        {step === 'draft' ? <PrimaryButton text="Use this plan" onClick={() => void use()} enabled={!isSaving} /> : <PrimaryButton text={nextText} onClick={actions.next} enabled={state.canGoOn} />}
       </div>
       {confirming && (
         <Dialog
@@ -190,7 +194,7 @@ function BodyPartsStep({ state, actions }: StepProps) {
 
 type Swapping = { day: number; exercise: JsDraftExercise; options: JsLibraryExercise[] }
 
-function DraftStep({ draft, actions, failed }: { draft: JsPlanDraft; actions: PlanBuilderActions; failed: boolean }) {
+function DraftStep({ draft, actions, failed, saving }: { draft: JsPlanDraft; actions: PlanBuilderActions; failed: boolean; saving: boolean }) {
   const [swapping, setSwapping] = useState<Swapping | null>(null)
   // "Use this plan" is at the foot of the page: bring the line into view when a save fails.
   const failure = useRef<HTMLParagraphElement>(null)
@@ -202,7 +206,7 @@ function DraftStep({ draft, actions, failed }: { draft: JsPlanDraft; actions: Pl
       {failed && <SaveFailedLine text={SAVE_FAILED} lineRef={failure} />}
       <h2 className="pb-question headline-small">Your draft week</h2>
       <p className="pb-hint body-medium">Swap any exercise, or ask for another draft. Nothing is saved until you use this plan.</p>
-      <SecondaryButton text="Another draft" onClick={actions.anotherDraft} className="pb-another" />
+      <SecondaryButton text="Another draft" onClick={actions.anotherDraft} enabled={!saving} className="pb-another" />
       {draft.sessions.map((session) => (
         <DraftSessionCard key={session.day} session={session} onSwap={(exercise) => setSwapping({ day: session.day, exercise, options: actions.alternatives(session.day, exercise.name) })} />
       ))}
