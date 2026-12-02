@@ -114,6 +114,9 @@ jobs:
       # web/src/domain/generated/ is committed, so this job needs no Gradle; the kotlin job checks it is up to date.
       - run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       - name: Type check
         run: npm run typecheck
 

@@ -1,11 +1,31 @@
-import { existsSync } from 'node:fs'
-import { defineConfig, devices } from '@playwright/test'
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { chromium, defineConfig, devices } from '@playwright/test'
 import { SHARED_STATE } from './e2e/storage'
 import { ANDROID_CHROME_UA } from './e2e/userAgents'
 
-// The container only has a pre-installed Chromium (no WebKit), so e2e runs in Chromium
+// Cloud containers pre-install Chromium (never run `playwright install` there), so e2e runs in Chromium
 // with the iPhone 13 viewport and touch emulation.
-const CHROMIUM = '/opt/pw-browsers/chromium'
+function preinstalledChromium(): string | undefined {
+  const fixed = '/opt/pw-browsers/chromium'
+  if (existsSync(fixed)) return fixed
+  if (existsSync(chromium.executablePath())) return undefined
+  const dir = process.env.PLAYWRIGHT_BROWSERS_PATH
+  if (!dir || !existsSync(dir)) return undefined
+  const entries = readdirSync(dir).sort().reverse()
+  for (const name of entries) {
+    if (!name.startsWith('chromium_headless_shell-')) continue
+    const candidate = join(dir, name, 'chrome-headless-shell-linux64', 'chrome-headless-shell')
+    if (existsSync(candidate)) return candidate
+  }
+  for (const name of entries) {
+    if (!name.startsWith('chromium-')) continue
+    const candidate = join(dir, name, 'chrome-linux64', 'chrome')
+    if (existsSync(candidate)) return candidate
+  }
+  return undefined
+}
+const CHROMIUM = preinstalledChromium()
 // E2E_BROWSER=webkit runs the same phone in WebKit, Safari's engine, as the iPhone 13 descriptor itself asks for. Only
 // where WebKit is installed (CI's "webkit" job, started by hand): it is not in the container. Playwright's WebKit is
 // not iOS Safari, and it is no Home Screen app; it is the nearest thing to Safari these tests can run in.
@@ -42,7 +62,7 @@ export default defineConfig({
     ...iphone,
     ...(ANDROID_RUN ? { userAgent: ANDROID_CHROME_UA } : {}),
     storageState: SHARED_STATE,
-    launchOptions: !WEBKIT_RUN && existsSync(CHROMIUM) ? { executablePath: CHROMIUM } : {},
+    launchOptions: !WEBKIT_RUN && CHROMIUM != null ? { executablePath: CHROMIUM } : {},
   },
   webServer: [
     {
