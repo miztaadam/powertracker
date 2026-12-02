@@ -77,12 +77,14 @@ import com.powertracker.ui.components.SectionHeader
 import com.powertracker.ui.components.SegmentedChoice
 import com.powertracker.ui.components.Stepper
 import com.powertracker.ui.components.formatRpe
+import com.powertracker.ui.components.pressClickable
 import com.powertracker.ui.components.SoftDivider
 import com.powertracker.ui.library.RpeInfoButton
 import com.powertracker.ui.motion.LocalModeSwitch
 import com.powertracker.ui.motion.ModeSwitchEnd
 import com.powertracker.ui.motion.ModeSwitchKind
 import com.powertracker.ui.motion.modeSwitchElement
+import com.powertracker.ui.plan.builder.WeekdayChips
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
 import androidx.lifecycle.Lifecycle
@@ -158,7 +160,7 @@ fun SettingsScreen(
     var pendingRestore by remember { mutableStateOf<PendingRestore?>(null) }
 
     fun update(f: (AppSettings) -> AppSettings) {
-        scope.launch { settingsRepo.update(f) }
+        scope.launch { if (runCatching { settingsRepo.update(f) }.isFailure) snackbar.showSnackbar(SAVE_FAILED) }
     }
 
     // Leaving Settings, or the app going away, ends a mode switch animation at its end state (1.15).
@@ -214,7 +216,9 @@ fun SettingsScreen(
         onBack = onBack,
         snackbar = snackbar,
         // Not a plain copy: switching sides dates the side left and, the first time, copies the training days.
-        onTrainingMode = { mode -> scope.launch { settingsRepo.setTrainingMode(mode, today()) } },
+        onTrainingMode = { mode ->
+            scope.launch { if (runCatching { settingsRepo.setTrainingMode(mode, today()) }.isFailure) snackbar.showSnackbar(SAVE_FAILED) }
+        },
         onOpenGuide = onOpenGuide,
         onInjury = advice?.let { repository ->
             { joint, injured ->
@@ -362,24 +366,18 @@ fun SettingsContent(
             }
 
             SectionHeader("Training days", Modifier.padding(top = Space.m))
-            PtCard(Modifier.modeSwitchElement(), contentPadding = PaddingValues(horizontal = Space.s, vertical = Space.s)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                    for (day in DayOfWeek.entries) {
-                        ChoiceChip(
-                            text = day.toJavaDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(3),
-                            // The side the app is on keeps its own days (bodybuilding mode spec §6).
-                            selected = day in shown.activeTrainingDays,
-                            onClick = {
-                                onUpdate { s ->
-                                    val days = s.activeTrainingDays
-                                    s.withActiveTrainingDays(if (day in days) days - day else days + day)
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
+            // The side the app is on keeps its own days (bodybuilding mode spec §6).
+            WeekdayChips(
+                days = shown.activeTrainingDays,
+                onDay = { day ->
+                    onUpdate { s ->
+                        val days = s.activeTrainingDays
+                        s.withActiveTrainingDays(if (day in days) days - day else days + day)
                     }
-                }
-            }
+                },
+                tagPrefix = "settings-day-",
+                modifier = Modifier.modeSwitchElement(),
+            )
 
             if (onInjury != null) {
                 // 1.29: the body parts to work around. The coach holds the weight on what loads one and suggests none of it.
@@ -441,15 +439,15 @@ fun SettingsContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                 )
-                SecondaryButton("Export backup", onExport, Modifier.fillMaxWidth(), icon = Icons.Filled.Upload)
-                SecondaryButton("Restore backup", onRestore, Modifier.fillMaxWidth(), icon = Icons.Filled.Download)
+                SecondaryButton("Export backup", onExport, Modifier.fillMaxWidth(), icon = Icons.Filled.Upload, textMaxLines = Int.MAX_VALUE)
+                SecondaryButton("Restore backup", onRestore, Modifier.fillMaxWidth(), icon = Icons.Filled.Download, textMaxLines = Int.MAX_VALUE)
             }
 
             // The guide (1.16): always here, for a replay. It writes nothing.
             SectionHeader(GUIDE_SECTION, Modifier.padding(top = Space.m))
             Group {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpenGuide).testTag("settings-guide"),
+                    Modifier.fillMaxWidth().pressClickable(role = Role.Button, onClick = onOpenGuide).testTag("settings-guide"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.m),
                 ) {

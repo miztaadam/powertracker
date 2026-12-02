@@ -440,3 +440,18 @@ for (const side of ['POWERLIFTING', 'BODYBUILDING'] as const) {
     expect(button!.x).toBeGreaterThan(title!.x + title!.width - 1)
   })
 }
+
+test('progress chart inspects a point on tap and clears on a second tap', async ({ page }) => {
+  await openWithSampleData(page)
+  const plot = page.locator('.gr-plot-lines').first()
+  await expect(plot).toBeVisible()
+  await expect(page.locator('.gr-plot-cursor')).toHaveCount(0)
+
+  const box = (await plot.boundingBox())!
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5)
+  await expect(page.locator('.gr-plot-cursor')).toHaveCount(1)
+  await expect(page.locator('.gr-legend-date').first()).toBeVisible()
+
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5)
+  await expect(page.locator('.gr-plot-cursor')).toHaveCount(0)
+})

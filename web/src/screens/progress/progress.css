@@ -316,6 +316,10 @@ button.workout-day:active {
   cursor: pointer;
 }
 
+.bb-row:active {
+  background: var(--container-high);
+}
+
 .bb-row-text {
   display: flex;
   flex: 1;

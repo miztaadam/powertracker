@@ -1,5 +1,6 @@
 import Dexie, { liveQuery } from 'dexie'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { onDataReplaced } from '../backup/backup'
 import { addSet, planFor, setPlateCount as storePlateCount, setSingleSided as storeSingleSided } from '../db/catalogue'
 import { checkInToJs, loadCheckIns } from '../db/checkIns'
 import { getSettings, loadHistory, type AppSettings, type GritDb } from '../db/db'
@@ -857,6 +858,8 @@ export function useToday(db: GritDb, today: () => string, onSetLogged?: (isMainO
   if (readError != null) throw readError
   const [localState, setLocal] = useState<Local>(() => emptyLocal(date))
   const [coachPasses, setCoachPasses] = useState(0)
+  // 1.30: restoring a backup replaces the database; drop any in-memory editors, added exercises, or finish summary.
+  useEffect(() => onDataReplaced(() => setLocal({ ...emptyLocal(date), restored: true })), [date])
 
   // Local state belongs to one day; on a new day it starts empty.
   const local = localState.date === date ? localState : emptyLocal(date)

@@ -100,13 +100,14 @@ fun SegmentedChoice(
         // gives up its label padding before its label.
         val density = LocalDensity.current
         val room: Int = constraints.maxWidth - 2 * with(density) { SEGMENT_ROW_PADDING.roundToPx() }
-        val style: TextStyle = remember(options, room, usual, minFontSize, measurer) {
+        val (style, wrap) = remember(options, room, usual, minFontSize, measurer) {
             fun fits(style: TextStyle): Boolean = options.sumOf<String> { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } <= room
-            generateSequence(usual.fontSize.value) { it - 1f }.takeWhile { it >= minFontSize.value }
+            val fitted = generateSequence(usual.fontSize.value) { it - 1f }.takeWhile { it >= minFontSize.value }
                 .map { usual.copy(fontSize = it.sp) }
-                .firstOrNull { fits(it) } ?: usual.copy(fontSize = minFontSize)
+                .firstOrNull { fits(it) }
+            if (fitted != null) fitted to false else usual.copy(fontSize = minFontSize) to true
         }
-        SegmentedRow(options, selectedIndex, onSelect, Modifier, style)
+        SegmentedRow(options, selectedIndex, onSelect, Modifier, style, allowWrap = wrap)
     }
 }
 
@@ -114,10 +115,17 @@ fun SegmentedChoice(
 private val SEGMENT_ROW_PADDING = 4.dp
 
 @Composable
-private fun SegmentedRow(options: List<String>, selectedIndex: Int?, onSelect: (Int) -> Unit, modifier: Modifier, labelStyle: TextStyle) {
+private fun SegmentedRow(
+    options: List<String>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier,
+    labelStyle: TextStyle,
+    allowWrap: Boolean = false,
+) {
     val scheme = MaterialTheme.colorScheme
     Layout(
-        modifier = modifier.fillMaxWidth().background(scheme.surfaceContainerHigh, MaterialTheme.shapes.medium).padding(SEGMENT_ROW_PADDING),
+        modifier = modifier.fillMaxWidth().background(scheme.surfaceContainerHigh, MaterialTheme.shapes.medium).padding(horizontal = SEGMENT_ROW_PADDING),
         content = {
             options.forEachIndexed { i, option ->
                 val selected = i == selectedIndex
@@ -125,24 +133,27 @@ private fun SegmentedRow(options: List<String>, selectedIndex: Int?, onSelect: (
                 Box(
                     Modifier
                         .pressScale(interaction)
-                        .heightIn(min = 40.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(if (selected) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh)
-                        .border(1.dp, if (selected) scheme.outline else Color.Transparent, MaterialTheme.shapes.small)
+                        .heightIn(min = Space.touch)
                         .selectable(
                             selected = selected,
                             interactionSource = interaction,
                             indication = LocalIndication.current,
                             role = Role.RadioButton,
                             onClick = { onSelect(i) },
-                        ),
+                        )
+                        .padding(vertical = SEGMENT_ROW_PADDING)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (selected) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh)
+                        .border(1.dp, if (selected) scheme.outline else Color.Transparent, MaterialTheme.shapes.small)
+                        .padding(horizontal = if (allowWrap) 4.dp else 0.dp, vertical = if (allowWrap) 4.dp else 0.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         option,
                         style = labelStyle,
                         color = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-                        maxLines = 1,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = if (allowWrap) Int.MAX_VALUE else 1,
                     )
                 }
             }
@@ -153,7 +164,7 @@ private fun SegmentedRow(options: List<String>, selectedIndex: Int?, onSelect: (
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wanted.sum()
         val widths = when {
             count == 0 -> emptyList()
-            wanted.max() * count <= width -> equalShares(width, count)
+            wanted.max() * count <= width || (allowWrap && wanted.sum() > width) -> equalShares(width, count)
             // Each label's width plus an equal share of the rest. Narrower than the labels, they all give up the same and clip.
             else -> equalShares(width - wanted.sum(), count).mapIndexed { i, share -> (wanted[i] + share).coerceAtLeast(0) }
         }

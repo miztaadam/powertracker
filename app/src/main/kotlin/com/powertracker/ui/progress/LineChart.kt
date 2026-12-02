@@ -31,6 +31,13 @@ internal fun axisLabels(dates: List<LocalDate>): List<String> {
     return dates.mapIndexed { i, date -> if (i in shown) format.format(date.toJavaLocalDate()) else "" }
 }
 
+/** Formatted label for every index, shown in the legend while inspecting a point on the chart. */
+internal fun pointLabels(dates: List<LocalDate>): List<String> {
+    if (dates.isEmpty()) return emptyList()
+    val format = if (dates.first().daysUntil(dates.last()) > 366) MONTH_LABEL else DAY_LABEL
+    return dates.map { date -> format.format(date.toJavaLocalDate()) }
+}
+
 /**
  * One measurement over time (bodyweight), drawn with the design system's chart. The points sit at
  * their dates, so an uneven gap between them reads as one. [name] labels the latest value in the legend.
@@ -49,5 +56,5 @@ fun LineChart(
     val first = points.minOf { it.first }
     val last = points.maxOf { it.first }
     val days = generateSequence(first) { it.plus(1, DateTimeUnit.DAY) }.takeWhile { it <= last }.toList()
-    SeriesChart(listOf(ChartSeries(name, color, days.map { byDate[it]?.toFloat() })), axisLabels(days), modifier, drawn = drawn)
+    SeriesChart(listOf(ChartSeries(name, color, days.map { byDate[it]?.toFloat() })), axisLabels(days), modifier, drawn = drawn, pointLabels = pointLabels(days))
 }

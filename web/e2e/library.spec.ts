@@ -487,3 +487,18 @@ test('a library exercise gets its row with its first set on Today, and keeps it 
   await expect(page.getByRole('heading', { name: 'Curl' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Log set 2' })).toBeVisible()
 })
+
+test('a form guide sheet dismisses on a downward drag', async ({ page }) => {
+  await openOnWednesday(page, '#/exercises')
+  await page.getByRole('button', { name: 'Open Squat' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Squat' })
+  await expect(sheet).toBeVisible()
+  const box = (await sheet.boundingBox())!
+
+  // Downward drag from the sheet header past the threshold dismisses it.
+  await page.mouse.move(box.x + box.width / 2, box.y + 24)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + 200, { steps: 6 })
+  await page.mouse.up()
+  await expect(sheet).toBeHidden()
+})
