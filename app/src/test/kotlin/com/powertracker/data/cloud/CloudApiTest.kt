@@ -121,9 +121,24 @@ class CloudApiTest {
                 answer = { json(status, body) }
                 assertEquals("$name $status", CloudResult.Failed(error), run())
             }
-            // The status alone decides: a 404 with no JSON body is still NOT_FOUND.
-            answer = { FakeBackupServer.Answer(404, "text/plain", "gone".toByteArray()) }
-            assertEquals("$name bare 404", CloudResult.Failed(CloudError.NOT_FOUND), run())
+            // A 404 or a 409 is acted on only when it is the API's own answer, its JSON naming that error: any other (a
+            // host with no backup function, a proxy's page) is as good as no answer.
+            val notOurs = listOf(
+                FakeBackupServer.Answer(404, "text/plain", "gone".toByteArray()),
+                FakeBackupServer.Answer(404, null, ByteArray(0)),
+                FakeBackupServer.Answer(404, "text/html", "<!doctype html><html></html>".toByteArray()),
+                FakeBackupServer.Answer(404, "text/plain", """{"error":"NOT_FOUND"}""".toByteArray()),
+                json(404, """{"error":"TAKEN_OVER"}"""),
+                json(404, "{}"),
+                json(404, "{not json"),
+                FakeBackupServer.Answer(409, "text/plain", "conflict".toByteArray()),
+                json(409, """{"error":"NOT_FOUND"}"""),
+                json(409, """["TAKEN_OVER"]"""),
+            )
+            for (a in notOurs) {
+                answer = { a }
+                assertEquals("$name ${a.status} ${String(a.body)}", CloudResult.Failed(CloudError.UNREACHABLE), run())
+            }
             answer = { ok() }
             assertTrue("$name OK", run() is CloudResult.Ok)
         }

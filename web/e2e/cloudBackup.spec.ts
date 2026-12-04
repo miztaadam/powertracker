@@ -174,12 +174,13 @@ test('restoreFromCodeOnANewPage_takesOver_oldPageSeesNewCode', async ({ page, br
 
 test('noServer404_staysQuiet', async ({ page }) => {
   // No route: the test server (vite preview) answers a POST to `/api/backup/` itself, with 404 and an empty body, as
-  // a host with no backup function would. The client reads that as "no backup", and shows nothing.
+  // a host with no backup function would. That 404 is not the backup server's own (no `{"error":"NOT_FOUND"}`), so the
+  // client takes it as no answer at all, as with no signal, and shows nothing.
   const answered: number[] = []
   page.on('response', (response) => {
     if (response.url().includes('/api/backup/')) answered.push(response.status())
   })
-  await firstOpen(page)
+  const code = await firstOpen(page)
   await seedFlatBench(page)
   await expect.poll(() => answered.length).toBe(1)
   await finishAWorkout(page)
@@ -193,6 +194,13 @@ test('noServer404_staysQuiet', async ({ page }) => {
   await page.goto('/#/settings')
   await expect(page.getByTestId('cloud-status')).toHaveText('Not saved yet')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Restoring with a code: that 404 does not mean "no backup for this code", but that no backup server answered.
+  await page.getByRole('button', { name: 'Restore from cloud backup' }).click()
+  const restore = page.getByRole('dialog', { name: 'Restore from cloud backup' })
+  await restore.getByRole('textbox', { name: 'Recovery code' }).fill(code)
+  await restore.getByRole('button', { name: 'Find backup' }).click()
+  await expect(restore.getByText("Couldn't reach the backup. Check your connection and try again.")).toBeVisible()
 })
 
 test('htmlAnswer_staysQuiet', async ({ page }) => {

@@ -70,7 +70,10 @@ class CloudApi(
 
     /**
      * Sends one request and reads its answer. [read] turns a 200's answer into the value, or null when it is not the
-     * expected answer. Any status but 200 maps by the status alone; a failure to connect or a timeout is UNREACHABLE.
+     * expected answer. Any other status maps by the status, except that a 404 or a 409 counts only when it is the API's
+     * own answer (`{"error":"NOT_FOUND"}`, `{"error":"TAKEN_OVER"}`): the app acts on those (a backup made again, a new
+     * code), and a host or proxy that answers 404 or 409 of its own must not set that off. A failure to connect or a
+     * timeout is UNREACHABLE.
      */
     private suspend fun <T> request(
         op: String,
@@ -97,7 +100,7 @@ class CloudApi(
             c.setFixedLengthStreamingMode(bytes.size)
             c.outputStream.use { it.write(bytes) }
             val status = c.responseCode
-            if (status != 200) return@withContext CloudResult.Failed(STATUS_ERRORS[status] ?: CloudError.UNREACHABLE)
+            if (status != 200) return@withContext CloudResult.Failed(errorOf(c, status))
             read(c)?.let { CloudResult.Ok(it) } ?: CloudResult.Failed(CloudError.UNREACHABLE)
         } catch (e: CancellationException) {
             throw e
@@ -124,15 +127,27 @@ class CloudApi(
 
         fun contentType(c: HttpURLConnection): String = (c.contentType ?: "").lowercase()
 
-        /** The JSON body, or null when the answer is not JSON (the preview server's index.html, say). */
-        fun jsonOf(c: HttpURLConnection): JsonElement? {
+        /**
+         * The JSON body, or null when the answer is not JSON (the preview server's index.html, say). [error]: an answer
+         * that is not a 200, whose body is in the error stream (null when it has none).
+         */
+        fun jsonOf(c: HttpURLConnection, error: Boolean = false): JsonElement? {
             if (!contentType(c).startsWith("application/json")) return null
-            val text = c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+            val stream = (if (error) c.errorStream else c.inputStream) ?: return null
+            val text = stream.use { String(it.readBytes(), Charsets.UTF_8) }
             return try {
                 Json.parseToJsonElement(text)
             } catch (e: IllegalArgumentException) {
                 null
             }
+        }
+
+        /** The error a status other than 200 means; see [request]. */
+        fun errorOf(c: HttpURLConnection, status: Int): CloudError {
+            val error = STATUS_ERRORS[status] ?: return CloudError.UNREACHABLE
+            if (error != CloudError.NOT_FOUND && error != CloudError.TAKEN_OVER) return error
+            val named = ((jsonOf(c, error = true) as? JsonObject)?.get("error") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            return if (named == error.name) error else CloudError.UNREACHABLE
         }
 
         /** A whole number of zero or more, written as a number (not the string "5"). */

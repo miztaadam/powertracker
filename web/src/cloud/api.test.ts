@@ -99,9 +99,23 @@ describe('cloud api', () => {
         stubFetch(() => json(status, body))
         expect(await op.run(), `${op.name} ${status}`).toEqual({ ok: false, error })
       }
-      // The status alone decides: a 404 with no JSON body is still NOT_FOUND.
-      stubFetch(() => new Response('gone', { status: 404 }))
-      expect(await op.run(), `${op.name} bare 404`).toEqual({ ok: false, error: 'NOT_FOUND' })
+      // A 404 or a 409 is acted on only when it is the API's own answer, its JSON naming that error: any other (a host
+      // with no backup function, a proxy's page) is as good as no answer.
+      const notOurs: [number, () => Response][] = [
+        [404, () => new Response('gone', { status: 404 })],
+        [404, () => new Response(null, { status: 404 })],
+        [404, () => new Response('<!doctype html><html></html>', { status: 404, headers: { 'Content-Type': 'text/html' } })],
+        [404, () => new Response('{"error":"NOT_FOUND"}', { status: 404, headers: { 'Content-Type': 'text/plain' } })],
+        [404, () => json(404, { error: 'TAKEN_OVER' })],
+        [404, () => json(404, {})],
+        [409, () => new Response('conflict', { status: 409 })],
+        [409, () => json(409, { error: 'NOT_FOUND' })],
+        [409, () => json(409, ['TAKEN_OVER'])],
+      ]
+      for (const [status, response] of notOurs) {
+        stubFetch(response)
+        expect(await op.run(), `${op.name} ${status} not the API's`).toEqual({ ok: false, error: 'UNREACHABLE' })
+      }
       stubFetch(() => op.ok())
       expect((await op.run()).ok, `${op.name} OK`).toBe(true)
     }

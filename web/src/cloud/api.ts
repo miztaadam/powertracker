@@ -28,7 +28,9 @@ type Op = 'upload' | 'list' | 'download' | 'takeover' | 'delete'
 
 /**
  * Sends one request and reads its answer within the timeout. `read` turns a 200's response into the value, or null
- * when it is not the expected answer. Any status but 200 maps by the status alone.
+ * when it is not the expected answer. Any other status maps by the status, except that a 404 or a 409 counts only when
+ * it is the API's own answer (`{"error":"NOT_FOUND"}`, `{"error":"TAKEN_OVER"}`): the apps act on those (a backup made
+ * again, a new code), and a host or proxy that answers 404 or 409 of its own must not set that off.
  */
 async function request<T>(
   op: Op,
@@ -46,7 +48,7 @@ async function request<T>(
       body,
       signal: controller.signal,
     })
-    if (response.status !== 200) return fail(STATUS_ERRORS[response.status] ?? 'UNREACHABLE')
+    if (response.status !== 200) return fail(await errorOf(response))
     const value = await read(response)
     return value == null ? UNREACHABLE : { ok: true, value }
   } catch {
@@ -69,6 +71,14 @@ async function jsonOf(response: Response): Promise<unknown> {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The error a status other than 200 means; see `request`. */
+async function errorOf(response: Response): Promise<CloudError> {
+  const error = STATUS_ERRORS[response.status] ?? 'UNREACHABLE'
+  if (error !== 'NOT_FOUND' && error !== 'TAKEN_OVER') return error
+  const json = await jsonOf(response)
+  return isObject(json) && json.error === error ? error : 'UNREACHABLE'
+}
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
