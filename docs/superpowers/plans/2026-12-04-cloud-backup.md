@@ -98,7 +98,7 @@
 | upload from a device that is not current | `409 {"error":"TAKEN_OVER"}` |
 | `X-Grit-Api` missing or not `1` | `426 {"error":"UPDATE_GRIT"}` |
 | body over 2 MB | `413 {"error":"TOO_LARGE"}` |
-| over 12 uploads an hour | `429 {"error":"RATE_LIMITED"}` |
+| over 12 uploads an hour for this id, or a new id past 50 new ids today | `429 {"error":"RATE_LIMITED"}` |
 | malformed headers | `400 {"error":"BAD_REQUEST"}` |
 
 - Storage paths, under the prefix `prod/` when `VERCEL_ENV === 'production'` and `preview/` otherwise:
@@ -120,6 +120,95 @@ Client mapping of answers, both apps:
 | network error, timeout, any other status, or a body that isn't the expected JSON | `UNREACHABLE` |
 
 The vite preview server answers unknown paths with `index.html` and status 200, so a 200 with an HTML body must come out as `UNREACHABLE`.
+
+## Client upload order (both apps: web `maybeUpload`, Android `CloudBackupService.maybeUpload`)
+
+Single-flight: a call made while one runs gets the running call's result.
+
+1. Return `disabled` if the test seam is set (web `cloudDisabled()`, Android `enabled == false`), and `off` if `on` is false.
+2. If `takeoverPending`, claim first, before the hash check and the throttle: call `takeOver`.
+   - On failure: set `pendingSince ??= nowMs`, and return `updateNeeded` (setting `updateNeeded = true`) or `failed`. No upload is sent.
+   - On success: clear `takeoverPending`.
+3. Return `empty` if the log is empty.
+4. Export and hash. Return `unchanged` if the hash equals `lastHash`, clearing `pendingSince`.
+5. Set `pendingSince ??= nowMs`.
+6. Return `throttled` unless `CloudBackupPolicy.uploadNow(force, lastAttemptAt, nowMs)`.
+7. Set `lastAttemptAt = nowMs`, then seal and upload.
+8. Handle the answer:
+   - OK: set `lastHash`, `lastSuccessAt = savedAt`, `pendingSince = null`, `updateNeeded = false`; return `uploaded`.
+   - `TAKEN_OVER`: start a new code with `takenOver = true`; return `takenOver`.
+   - `UPDATE_GRIT`: set `updateNeeded = true`; return `updateNeeded`.
+   - anything else: return `failed`.
+
+**After a cloud restore** (`adoptRestoredCode`, called only once the existing restore has resolved), set:
+- the code;
+- `takeoverPending = true`;
+- `codeSaved = screenSeen = true`;
+- `takenOver = false`;
+- **`lastHash = null`**, so the restored log is uploaded once under this device;
+- `lastSuccessAt = copy.savedAt`;
+- `pendingSince = null`.
+
+Then request a forced run without waiting for it.
+
+## Client behaviour (both apps)
+
+- **Launch order.** Lock first. Then the code screen, when the seam allows it and `on && !screenSeen` (after `ensureCode`). Then the guide gate's decision, which waits until the code dialog has closed or a cloud restore has run.
+- **The upload triggers:** the app opening with the lock open (`force: false`), the app going to the background (`force: false`; web `visibilitychange` to hidden, Android the daily periodic work), a finished session (`force: true`), and `Try now` (`force: true`).
+- **The switch.** Turning it off asks the switch-off dialog. `Delete them` calls `deleteAll`; if that is `UNREACHABLE`, the switch stays on and the snackbar shows the "Couldn't reach the backup…" line. Turning it on sets `on`, then `pendingSince ??= now`, then `maybeUpload({force: true})`.
+- **The restore dialog** steps through:
+  1. the `Recovery code` field and `Find backup`;
+  2. the summary;
+  3. `Choose an older copy`, which lists the copies by medium date and short time;
+  4. `Restore`, which runs the existing file-restore confirm path (web `BackupCard`, Android `pendingRestore` in `SettingsScreen.kt`) (plans-lost warning, "Replace all data?" when there is a log, the safety copy);
+  5. `adoptRestoredCode`, only after `restoreBackup` resolves.
+- **Settings status line** comes from `CloudBackupPolicy.lastSavedLine` (`daysAgo` = calendar days between the device-local dates of `lastSuccessAt` and today; `time` = local `HH:mm`), or reads `Update Grit to keep backing up` when `updateNeeded`.
+
+
+## Client test names (both apps)
+
+The web uses these names. Android uses the same names in camelCase, in `CloudApiTest`, `CloudBackupServiceTest`, `CloudRestoreTest` and `CloudScreensTest`.
+
+- **api** (web `api.test.ts`):
+  - `api_sendsHeadersNotUrl`: the URL is exactly `/api/backup/upload` and every header is present;
+  - `api_mapsStatuses`: each row of the client mapping table;
+  - `api_htmlAnswer_isUnreachable`;
+  - `api_fetchThrows_isUnreachable`.
+- **uploader** (web `uploader.test.ts`):
+  - `cloudUpload_emptyLog_uploadsNothing`;
+  - `cloudUpload_unchanged_noRequest`;
+  - `cloudUpload_throttledWithinTheHour_unlessForced`;
+  - `cloudUpload_success_setsStateAndClearsPending`;
+  - `cloudUpload_failure_keepsPendingSince`;
+  - `cloudUpload_takenOver_startsNewCodeWithLead`;
+  - `cloudUpload_updateGrit_setsFlag`;
+  - `cloudTakeoverPending_claimsBeforeUpload`: takeover fails, so no upload request is made and `pendingSince` is set;
+  - `cloudUpload_concurrentCalls_uploadOnce`;
+  - `cloudUpload_disabledSeam_noRequest`;
+  - `cloudUpload_off_noRequest`;
+  - `cloudUpload_takeoverPending_claimsEvenWhenUnchangedOrThrottled`.
+- **restore** (web `restoreFromCloud.test.ts`):
+  - `findBackup_malformedCode_noRequest`, giving `NO_BACKUP`;
+  - `findBackup_404_noBackup`;
+  - `findBackup_newest_decryptsAndDecodes`;
+  - `findBackup_olderDay`;
+  - `findBackup_tooNew`, with a sealed version-9 file;
+  - `findBackup_wrongKeyEnvelope_corrupt`;
+  - `cloudRestore_refused_keepsState`: after `TOO_NEW`, `readCloudState` is unchanged and no takeover is sent;
+  - `adoptRestoredCode_setsStateAndClaims`: with the server reachable, a takeover is sent, then exactly one upload under this device;
+  - `adoptRestoredCode_offline_thenLaterClaimsBeforeUploading`.
+- **screens** (web, Testing Library):
+  - `codeDialog_saveCode_sharesText`;
+  - `codeDialog_saved_hidesCard`;
+  - `codeDialog_escape_marksSeenNotSaved`;
+  - `codeDialog_takenOver_showsLead`;
+  - `settingsCloud_lines`, covering each status line;
+  - `settingsCloud_switchOff_keep`;
+  - `settingsCloud_switchOff_delete_unreachable_staysOn`;
+  - `todayCards_saveCode_and_failing`;
+  - `backupReminder_onlyWhenCloudOff`;
+  - `restoreDialog_wrongCode_message`;
+  - `restoreDialog_restore_thenAdopts`.
 
 ## Review Focus
 
@@ -143,6 +232,7 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
   - whether Vercel Firewall rate-limit rules and daily cron jobs are available on that plan.
 
   Expected: root directory `web`. If it isn't `web`, every `web/api/` path in this plan moves to `<root>/api/`. Note that in the docs entry.
+- [ ] **Step 1b: Reaching a preview from here.** Previews are behind Vercel login. Check whether the Vercel MCP `web_fetch_vercel_url` / `get_access_to_vercel_url` can send a `POST` with custom headers and a body. If not, and the `vercel` CLI isn't logged in here, ask the owner to approve a "Protection Bypass for Automation" secret. Keep it only in this session's environment, never in the repository. Record which route works; Task 3 Step 6 and Task 9 use it.
 - [ ] **Step 2: Budget.** Assume 10 people × 30 uploads a month × 3 Blob writes, plus 30 clean-up lists a month. If that passes 50% of the advanced-operation allowance, raise the client gap from 60 minutes to 6 hours (Global Constraints) before Task 1, and note the change. If Blob isn't available at all, stop and report to the owner.
 - [ ] **Step 3: Ask the owner** to approve, in plain words:
   - creating a private Blob store `grit-backups` connected to project `grit` for Production and Preview;
@@ -286,6 +376,8 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
 - Modify: `web/package.json` to add the dependency `@vercel/blob` (latest stable at build time, pinned exactly). Run `npm install` to update the lock file.
 - Modify: `web/vitest.config.ts` (`include` adds `api/**/*.test.ts`) and `web/tsconfig.json` (`include` adds `api`).
 - Modify: `web/vite.config.ts`: `workbox.navigateFallbackDenylist: [/^\/api\//]`.
+- **Imports in `web/api/`:** `web/package.json` is `"type": "module"` and Vercel runs these as Node ESM, so every relative import names the `.js` file (`import { handleBackup } from '../_lib/backupServer.js'`). TypeScript's `bundler` resolution and vitest map it to the `.ts` file, so the tests won't catch a missing extension; the preview smoke test in Step 6 will.
+- **The new-id cap:** creating a new backup id also increments `<prefix>meta/new-ids-<UTC day>.json`. Past **50 new ids a day**, an upload to an unknown id answers `429 {"error":"RATE_LIMITED"}`. This holds whether or not the Firewall rule exists.
 
 **Interfaces — Produces:**
 - `type BlobStore`:
@@ -316,13 +408,15 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
   - `missingHeaders_400`;
   - `idInUrlIgnored` (a `?id=` query is never read);
   - `responses_noStore`;
-  - `previewPrefix_separateFromProd`.
+  - `previewPrefix_separateFromProd`;
+  - `newIds_51stInADay_429_existingIdsUnaffected`.
 
   For `runCleanup`: `cleanup_deletesOnlyIdsOlderThan730Days`.
 - [ ] **Step 2: Run** `cd web && npx vitest run api`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Days are UTC `YYYY-MM-DD` from `nowMs`. `keyHash` is SHA-256 hex via `node:crypto`, compared with `timingSafeEqual`. An unknown id on `upload` creates a manifest with this key and device. `uploads` keeps only timestamps within the last hour.
 - [ ] **Step 4: Run** `npx vitest run api && npm run typecheck && npm run build`. Expected: all pass. `dist/` holds no `api` code, because functions aren't bundled by Vite.
 - [ ] **Step 5: Commit** (`feat(api): cloud backup functions and daily clean-up`).
+- [ ] **Step 6: Smoke-test the real functions on the branch's preview deployment**, by the route Task 0 established. Push the branch, then wait for the preview to be `READY` (Vercel MCP `list_deployments`). Make a throwaway code with `node -e` and the Task 2 vectors script's derivation, then run upload, list, download, takeover, an upload from the old device (409), and delete. Expected: each answer as in the Server API table, and list answering 404 after delete. Then check the cron is registered for production in the project settings. Record the result in `docs/next-update.md` and commit. **Tasks 4 and 7 do not start until this passes.**
 
 ### Task 4: Web client logic
 
@@ -356,51 +450,11 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
 - Produces, in `restoreFromCloud.ts`:
   - `type FoundBackup = { code: string; keys: CloudKeys; copies: CopyInfo[]; copy: CopyInfo; file: BackupFile; text: string }`;
   - `findBackup(input: string, day?: string): Promise<{ ok: true; found: FoundBackup } | { ok: false; error: 'NO_BACKUP' | 'UNREACHABLE' | 'UPDATE_GRIT' | 'TOO_NEW' | 'CORRUPT' }>`;
-  - `adoptRestoredCode(db, found: FoundBackup, nowMs): Promise<void>`. Call it only after `restoreBackup` resolved. It sets the code, `takeoverPending = true`, `codeSaved = screenSeen = true`, `takenOver = false`, `lastHash` = the hash of the restored content, `lastSuccessAt = copy.savedAt` and `pendingSince = null`, then calls `maybeUpload(db, {force: true, nowMs})` without awaiting it.
+  - `adoptRestoredCode(db, found: FoundBackup, nowMs): Promise<void>`, as in "Client upload order": after a cloud restore.
 
-`maybeUpload` order:
-1. Return `disabled` if `cloudDisabled()`, `off` if `on` is false, and `empty` if `isNewUser`.
-2. Export and hash. Return `unchanged` if the hash equals `lastHash` (clearing `pendingSince`).
-3. Set `pendingSince ??= nowMs`.
-4. Return `throttled` unless `grit.cloudUploadNow(force, lastAttemptAt, nowMs)`.
-5. Set `lastAttemptAt = nowMs`.
-6. If `takeoverPending`, call `takeOver`; on failure return `failed` or `updateNeeded`, and on success clear it.
-7. Seal and upload.
-8. Handle the answer:
-   - OK: `lastHash`, `lastSuccessAt = savedAt`, `pendingSince = null`, `updateNeeded = false`; return `uploaded`.
-   - `TAKEN_OVER`: `startNewCode(db, nowMs, true)`; return `takenOver`.
-   - `UPDATE_GRIT`: `updateNeeded = true`; return `updateNeeded`.
-   - anything else: return `failed`.
-
-- [ ] **Step 1: Write the failing tests** with a stubbed `fetch` and fake-indexeddb, as the existing db tests do:
-  - `api.test.ts`:
-    - `api_sendsHeadersNotUrl`: the URL is exactly `/api/backup/upload` and every header is present;
-    - `api_mapsStatuses`: each row of the client mapping table;
-    - `api_htmlAnswer_isUnreachable`;
-    - `api_fetchThrows_isUnreachable`.
-  - `uploader.test.ts`:
-    - `cloudUpload_emptyLog_uploadsNothing`;
-    - `cloudUpload_unchanged_noRequest`;
-    - `cloudUpload_throttledWithinTheHour_unlessForced`;
-    - `cloudUpload_success_setsStateAndClearsPending`;
-    - `cloudUpload_failure_keepsPendingSince`;
-    - `cloudUpload_takenOver_startsNewCodeWithLead`;
-    - `cloudUpload_updateGrit_setsFlag`;
-    - `cloudTakeoverPending_claimsBeforeUpload`: takeover fails, so no upload request is made and `pendingSince` is set;
-    - `cloudUpload_concurrentCalls_uploadOnce`;
-    - `cloudUpload_disabledSeam_noRequest`;
-    - `cloudUpload_off_noRequest`.
-  - `restoreFromCloud.test.ts`:
-    - `findBackup_malformedCode_noRequest`, giving `NO_BACKUP`;
-    - `findBackup_404_noBackup`;
-    - `findBackup_newest_decryptsAndDecodes`;
-    - `findBackup_olderDay`;
-    - `findBackup_tooNew`, with a sealed version-9 file;
-    - `findBackup_wrongKeyEnvelope_corrupt`;
-    - `cloudRestore_refused_keepsState`: after `TOO_NEW`, `readCloudState` is unchanged and no takeover is sent;
-    - `adoptRestoredCode_setsStateAndClaims`.
+- [ ] **Step 1: Write the failing tests** with a stubbed `fetch` and fake-indexeddb, as the existing db tests do, named as in "Client test names": the api, uploader and restore lists.
 - [ ] **Step 2: Run** `cd web && npx vitest run src/cloud src/backup`. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement the four modules.**
+- [ ] **Step 3: Implement the four modules**, following "Client upload order".
 - [ ] **Step 4: Run** the same command plus `npm run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** (`feat(web): cloud backup client`).
 
@@ -410,6 +464,8 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
 - Create: `web/src/screens/cloud/CodeDialog.tsx` (the code screen as a `Dialog`, so Back and Escape close it through the existing `closeRequests.ts` / `historyCloses.ts` paths)
 - Create: `web/src/screens/cloud/RestoreFromCloudDialog.tsx`, `web/src/screens/cloud/CloudCards.tsx`, `web/src/screens/settings/CloudBackupCard.tsx`, `web/src/state/useCloudBackup.ts`, with tests beside each
 - Modify: `web/src/App.tsx` (launch order and triggers), `web/src/screens/today/TodayScreen.tsx` (cards in `notice`), `web/src/screens/settings/SettingsScreen.tsx` (a `Cloud backup` section above `Backup`, renamed `Backup file`), `web/src/screens/settings/BackupCard.tsx` (new body text), `web/src/state/backupReminder.ts` (`useBackupReminder` due only when `cloud:on` is false), `web/src/state/useToday.ts` (after `finishSession` resolves: `maybeUpload(db, {force: true, nowMs: Date.now()})`, not awaited)
+- Modify: `web/src/test/setup.ts`: in its `beforeEach`, also set `localStorage['grit:cloud'] = 'off'` (`CLOUD_KEY`, exported from `src/cloud/state.ts`) beside `GUIDE_KEY`, so `App.test.tsx`, the `useToday` finish tests and every other existing unit test never reach the code dialog or `fetch`. The cloud tests remove it.
+- `useBackupReminder` treats the seam being set the same as `cloud:on` false, so the existing reminder tests keep passing unchanged.
 - Modify: `web/e2e/storage.ts`: `CLOUD_OFF = { name: 'grit:cloud', value: 'off' }` goes in `SHARED_STATE`, `MOTION_ON` and `NEW_DEVICE`. Add `CLOUD_ON = withItems([MOTION_OFF, GUIDE_OFF])`, and extend the header comment.
 - Create: `web/e2e/cloudBackup.spec.ts` (`test.use({ storageState: CLOUD_ON })`), with a fake server in `page.route('**/api/backup/*', …)` built on `handleBackup` and `memoryStore` from Task 3. Add it to the Android spec list in `.github/workflows/tests.yml`.
 - Create: `web/e2e/cloudShots.spec.ts`, writing `docs/design/screens/web-cloud-code-{dark,light}.png` and `web-settings-cloud-{dark,light}.png` with `UPDATE_SCREENSHOTS=1`, following `screenshots.spec.ts`.
@@ -418,30 +474,7 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
 - Consumes: Task 4, all of it.
 - Produces: `useCloudBackup(db): { state: CloudState | null; saveCodeCardDue: boolean; failingCardDue: boolean; lastSavedLine: string; tryNow(): Promise<UploadOutcome>; markSaved(): Promise<void>; markScreenSeen(): Promise<void>; setOn(on: boolean, deleteFromServer: boolean): Promise<'ok' | 'unreachable'> }`.
 
-Behaviour to pin:
-- **Launch order.** Lock first. Then the code dialog, when `!cloudDisabled() && on && !screenSeen` (after `ensureCode`). Then the guide gate's decision, which waits until the code dialog has closed or a cloud restore has run.
-- **The upload triggers:** the shell mounting with the lock open (`force: false`), `visibilitychange` to hidden (`force: false`), a finished session (`force: true`), and `Try now` (`force: true`).
-- **The switch.** Turning it off asks the switch-off dialog. `Delete them` calls `deleteAll`; if that is `UNREACHABLE`, the switch stays on and the snackbar shows the "Couldn't reach the backup…" line. Turning it on sets `on`, then `pendingSince ??= now`, then `maybeUpload({force: true})`.
-- **The restore dialog** steps through:
-  1. the `Recovery code` field and `Find backup`;
-  2. the summary;
-  3. `Choose an older copy`, which lists the copies by medium date and short time;
-  4. `Restore`, which runs the existing `BackupCard` confirm path (plans-lost warning, "Replace all data?" when there is a log, the safety copy);
-  5. `adoptRestoredCode`, only after `restoreBackup` resolves.
-- **Settings status line** comes from `grit.cloudLastSavedLine` (`daysAgo` = calendar days between the device-local dates of `lastSuccessAt` and today; `time` = local `HH:mm`), or reads `Update Grit to keep backing up` when `updateNeeded`.
-
-- [ ] **Step 1: Write the failing unit tests** (Testing Library):
-  - `codeDialog_saveCode_sharesText`;
-  - `codeDialog_saved_hidesCard`;
-  - `codeDialog_escape_marksSeenNotSaved`;
-  - `codeDialog_takenOver_showsLead`;
-  - `settingsCloud_lines`, covering each status line;
-  - `settingsCloud_switchOff_keep`;
-  - `settingsCloud_switchOff_delete_unreachable_staysOn`;
-  - `todayCards_saveCode_and_failing`;
-  - `backupReminder_onlyWhenCloudOff`;
-  - `restoreDialog_wrongCode_message`;
-  - `restoreDialog_restore_thenAdopts`.
+- [ ] **Step 1: Write the failing unit tests** (Testing Library), named as in "Client test names": the screens list.
 - [ ] **Step 2: Run** `cd web && npx vitest run src/screens src/state`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement** the files above.
 - [ ] **Step 4: Write `cloudBackup.spec.ts`** with these cases:
@@ -493,8 +526,10 @@ Behaviour to pin:
   - `gradle/libs.versions.toml` and `app/build.gradle.kts`: add `androidx.work:work-runtime-ktx` and `androidx.work:work-testing` (test), latest stable, pinned.
   - `SettingsRepository.kt`: expose the DataStore as `internal val store` for `CloudStore`. One instance per file, as the comment in `GuideSeen.kt` explains.
   - `AppContainer.kt`: add `val cloud = CloudBackupService(...)`.
-  - `PowertrackerApp.kt`: schedule a daily periodic work and a launch run.
-  - `TodayViewModel.finish`: after a finish, enqueue a forced run.
+  - Add `fun interface CloudScheduler { fun request(force: Boolean) }` with `CloudScheduler.NONE` (does nothing), and `WorkManagerCloudScheduler(context)`, which enqueues the unique work.
+  - `TodayViewModel` takes `cloudScheduler: CloudScheduler = CloudScheduler.NONE` and calls `request(true)` after a finish.
+  - Only `MainActivity.onCreate` uses the WorkManager scheduler. It requests a launch run and schedules the daily periodic work. `PowertrackerApp` schedules nothing, because every Robolectric test runs it.
+  - Any existing test that launches `MainActivity` initialises WorkManager with `WorkManagerTestInitHelper` (find them with `grep -rl MainActivity app/src/test`).
 - Modify: `app/src/test/kotlin/com/powertracker/ManifestTest.kt`. `noInternetPermission` becomes `internetPermissionForCloudBackup_cleartextOff`: INTERNET is requested, `applicationInfo` has a network security config, and `NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted` is false. Change the class comment.
 - Create tests: `CloudApiTest` (with a local `com.sun.net.httpserver.HttpServer` or a fake `HttpURLConnection` factory; the builder's choice), `CloudBackupServiceTest`, `CloudRestoreTest` and `CloudBackupWorkerTest`.
 
@@ -511,9 +546,9 @@ Behaviour to pin:
   - The periodic work is `"cloud-backup-daily"`, every 24 h.
   - The `"Disabled seam"`: `CloudBackupService` gets `enabled: Boolean`. `AppContainer` passes `true`; the existing tests build their own container or service with `false`.
 
-- [ ] **Step 1: Write the failing tests.** Mirror every Task 4 test name in camelCase. Add `CloudBackupWorkerTest.failedOutcome_retries` and `successOutcome_succeeds` with `TestListenableWorkerBuilder`, and the manifest test.
+- [ ] **Step 1: Write the failing tests** named as in "Client test names": the api, uploader and restore lists, in camelCase. Add `CloudBackupWorkerTest.failedOutcome_retries` and `successOutcome_succeeds` with `TestListenableWorkerBuilder`, and the manifest test.
 - [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest --tests '*Cloud*' --tests '*ManifestTest*'`. Expected: FAIL.
-- [ ] **Step 3: Implement**, in the order of Task 4's `maybeUpload` description.
+- [ ] **Step 3: Implement**, following "Client upload order".
 - [ ] **Step 4: Run** the same command. Expected: PASS.
 - [ ] **Step 5: Commit** (`feat(android): cloud backup client, worker and network permission`).
 
@@ -528,12 +563,12 @@ Behaviour to pin:
 **Interfaces:**
 - Consumes: Task 7's `CloudBackupService`, `CloudStore` and `CloudState`.
 
-Behaviour: identical to Task 5's "Behaviour to pin", with these Android equivalents:
+Behaviour: as in "Client behaviour (both apps)", with these Android equivalents:
 - `Save code…` uses `Intent.ACTION_SEND` with `text/plain` and the share text.
 - System Back on the code screen counts as skipped.
 - The restore flow reuses the existing `pendingRestore` confirm path in `SettingsScreen.kt`.
 
-- [ ] **Step 1: Write the failing tests**, mirroring Task 5's unit-test names in camelCase, plus `appShell_cloudGateOff_byDefault`.
+- [ ] **Step 1: Write the failing tests** named as in "Client test names": the screens list, in camelCase, plus `appShell_cloudGateOff_byDefault`.
 - [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest --tests '*Cloud*'`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `./gradlew :app:testDebugUnitTest`. Expected: PASS, and no existing shot in `docs/design/screens/` changes apart from the Settings shots. Those change because of the new section; re-shoot them in Task 9.
@@ -554,5 +589,5 @@ New wording for the `CLAUDE.md` bullet:
 - [ ] **Step 2: Update the docs** listed above.
 - [ ] **Step 3: Re-shoot** the Settings shots on both apps.
 - [ ] **Step 4: Run every check** in `CLAUDE.md` "Checks before calling anything done", including the timing checks. Expected: all pass. Record the counts in the next-update entry.
-- [ ] **Step 5: Push the branch, then smoke-test the preview deployment's API** with `vercel curl` (it is behind Vercel login). Use a throwaway code from `newCode()`, and run upload, list, download, takeover, an upload from the old device answering 409, then delete. Expected: each answer as in the Server API table, and the list answering 404 after delete. Record the result.
+- [ ] **Step 5: Push the branch, then re-run Task 3 Step 6's smoke test** on the final preview. Use a throwaway code from `newCode()`, and run upload, list, download, takeover, an upload from the old device answering 409, then delete. Expected: each answer as in the Server API table, and the list answering 404 after delete. Record the result.
 - [ ] **Step 6: Commit** (`release: 1.30, cloud backup`), and tell the owner what changed, what was checked and what was not. Wait for "publish" (CLAUDE.md, "Releasing").
