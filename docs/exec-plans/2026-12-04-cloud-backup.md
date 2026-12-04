@@ -475,7 +475,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
 - `useBackupReminder` treats the seam being set the same as `cloud:on` false, so the existing reminder tests keep passing unchanged.
 - Modify: `web/e2e/storage.ts`: `CLOUD_OFF = { name: 'grit:cloud', value: 'off' }` goes in `SHARED_STATE`, `MOTION_ON` and `NEW_DEVICE`. Add `CLOUD_ON = withItems([MOTION_OFF, GUIDE_OFF])`, and extend the header comment.
 - Create: `web/e2e/cloudBackup.spec.ts` (`test.use({ storageState: CLOUD_ON })`), with a fake server in `page.route('**/api/backup/*', …)` built on `handleBackup` and `memoryStore` from Task 3. Add it to the Android spec list in `.github/workflows/tests.yml`.
-- Create: `web/e2e/cloudShots.spec.ts`, writing `docs/design/screens/web-cloud-code-{dark,light}.png` and `web-settings-cloud-{dark,light}.png` with `UPDATE_SCREENSHOTS=1`, following `screenshots.spec.ts`.
+- Create: `web/e2e/cloudShots.spec.ts`, writing `docs/design/web/screens/cloud-code-{dark,light}.png` and `settings-cloud-{dark,light}.png` with `UPDATE_SCREENSHOTS=1`, following `screenshots.spec.ts`.
 
 **Interfaces:**
 - Consumes: Task 4, all of it.

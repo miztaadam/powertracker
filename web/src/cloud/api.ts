@@ -58,7 +58,7 @@ async function request<T>(
 
 const contentType = (response: Response) => (response.headers.get('Content-Type') ?? '').toLowerCase()
 
-/** The JSON body, or null when the answer is not JSON (the preview server's index.html, say). */
+/** The JSON body, or null when the answer is not JSON (an HTML page from a Wi-Fi sign-in screen or a proxy, say). */
 async function jsonOf(response: Response): Promise<unknown> {
   if (!contentType(response).startsWith('application/json')) return null
   try {
