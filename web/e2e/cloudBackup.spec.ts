@@ -219,3 +219,39 @@ test('failingCardAfter7Days', async ({ page }) => {
   await expect(card).toHaveCount(0)
   expect(seen.map((s) => `${s.op} ${s.status}`)).toEqual(['upload 200'])
 })
+
+test('appLock_codeScreenWaitsForUnlock_andLocksOnce', async ({ page }) => {
+  // The code screen and the cloud backup's launch start only once the lock is open, and the wait for them does not
+  // ask for the lock a second time.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  const seen = await serve(page, memoryStore())
+  await firstOpen(page)
+  await finishAWorkout(page, false)
+  await expect.poll(() => seen.length).toBe(1)
+  await page.goto('/#/settings')
+  const toggle = page.getByRole('switch', { name: 'App lock' })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  // The code screen is due again at the next launch, and a backup is due (the log changed, and no recent try).
+  await putCloudState(page, { screenSeen: false, codeSaved: false, lastHash: 'stale', lastAttemptAt: null })
+
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Grit is locked' })).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(codeScreen(page)).toHaveCount(0)
+  expect(seen).toHaveLength(1)
+
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true })
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click()
+  await expect(codeScreen(page)).toBeVisible()
+  await expect.poll(() => seen.length).toBe(2)
+  await codeScreen(page).getByRole('button', { name: "I've saved it" }).click()
+  await expect(codeScreen(page)).toHaveCount(0)
+  await expect(tabBar(page)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Grit is locked' })).toHaveCount(0)
+})
