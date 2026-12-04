@@ -190,9 +190,9 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
 
 ```kotlin
 @Test fun normalize_acceptsFormsOfTheSameCode() {
-    val c = "7KQ4M2XD9PA3HVEW8TN5RB6JC"
-    listOf(c, c.lowercase(), RecoveryCode.display(c), "grit 7kq4m 2xd9p a3hve w8tn5 rb6jc",
-        "7KQ4M2XD9PA3HVEW8TN5RB6JC".replace('0', 'O')).forEach { assertEquals(c, RecoveryCode.normalize(it)) }
+    val c = "7KQ0M2XD9PA3HVEW8TN5RB61C"
+    listOf(c, c.lowercase(), RecoveryCode.display(c), RecoveryCode.display(c).lowercase().replace('-', ' '),
+        c.replace('0', 'O').replace('1', 'I'), c.replace('1', 'l')).forEach { assertEquals(c, RecoveryCode.normalize(it)) }
     assertEquals("01111", RecoveryCode.normalize("OIiLl" + "0".repeat(20))!!.take(5))
 }
 @Test fun normalize_rejects() {
@@ -428,7 +428,7 @@ Behaviour to pin:
   3. `Choose an older copy`, which lists the copies by medium date and short time;
   4. `Restore`, which runs the existing `BackupCard` confirm path (plans-lost warning, "Replace all data?" when there is a log, the safety copy);
   5. `adoptRestoredCode`, only after `restoreBackup` resolves.
-- **Settings status line** comes from `grit.cloudLastSavedLine`, or reads `Update Grit to keep backing up` when `updateNeeded`.
+- **Settings status line** comes from `grit.cloudLastSavedLine` (`daysAgo` = calendar days between the device-local dates of `lastSuccessAt` and today; `time` = local `HH:mm`), or reads `Update Grit to keep backing up` when `updateNeeded`.
 
 - [ ] **Step 1: Write the failing unit tests** (Testing Library):
   - `codeDialog_saveCode_sharesText`;
