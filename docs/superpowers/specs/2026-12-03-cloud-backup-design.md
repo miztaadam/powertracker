@@ -217,9 +217,13 @@ Android gains the same card (it has no reminder today).
 - The owner decision that ends "nothing leaves the phone" is recorded in `docs/next-update.md`, and the wording
   is updated in `CLAUDE.md` ("Nothing leaves the phone"), `README.md` (line 5), and anywhere the apps or docs say
   so.
-- Phone checks: a backup made on the iPhone restores on the Android phone and the other way round; the old phone
-  shows the takeover message; turning the switch off stops uploads; a workout finished with no signal goes up
-  later.
+- Phone checks: **the owner has no spare phone (owner, 2026-12-03), and the checks must never replace a real log.**
+  They use throwaway copies: Grit in a Safari tab on the iPhone (its storage is separate from the home-screen app)
+  and Grit in Chrome on the Android phone. Log a test set in the Safari tab, restore its code in Chrome, and see the
+  set; back in the Safari tab, see the takeover message and a new code. On the real apps, only non-destructive
+  checks: the code screen appears once, Settings shows "Last saved", turning the switch off stops uploads, and a
+  workout finished with no signal goes up later. Restoring into the Android app itself is not checked on a phone;
+  the shared test vectors are what show the two apps read each other's cloud backups. Say so in the release notes.
 - Setting up the Blob store and its connection on Vercel is a change to the live hosting: it is done with the
   owner's go-ahead, and the store is created before the release is published.
 
