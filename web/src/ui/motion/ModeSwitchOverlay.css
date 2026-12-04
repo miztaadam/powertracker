@@ -44,6 +44,17 @@
   background: #0a1020;
 }
 
+@media (prefers-color-scheme: light) {
+  :root.ms-pumping .settings-mode-switch[aria-checked='true'] .gr-switch-track {
+    border-color: #1f4fa8;
+    background: #1f4fa8;
+  }
+
+  :root.ms-pumping .settings-mode-switch[aria-checked='true'] .gr-switch-thumb {
+    background: #f5f8ff;
+  }
+}
+
 /*
  * The reveal: a view transition whose update puts the new side on. The old side is its still picture, shaken or
  * swollen by an animation the overlay holds on it; the new side, live, is let in through a circle (another such

@@ -474,7 +474,6 @@ export function usePrefetchModeSwitchSounds(stored: TrainingMode | null, prefetc
     if (stored == null) return
     prefetch(stored === 'BODYBUILDING' ? 'drop' : 'pump')
     // Once per opening: what the next switch plays changes with each switch, and both are fetched by then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [known])
 }
 

@@ -50,7 +50,7 @@ const PICTURE_DESCRIPTIONS: Partial<Record<string, string>> = {
   HOLDS_BACK: 'Example of the Coach screen: its cards for when it holds back, one after another.',
   MONTHS_LATER: 'Example of the Progress screen months later: the weeks fill in and the bests climb.',
   YOUR_TURN: 'The Plan screen as it opens on a new plan, ready for a template.',
-  TODAY: 'Example of the Today screen: a set’s weight, reps and effort are put in and the set is ticked, then an exercise is skipped.',
+  TODAY: "Example of the Today screen: a set's weight, reps and effort are put in and the set is ticked, then an exercise is skipped.",
 }
 
 export function pictureDescription(id: string): string {

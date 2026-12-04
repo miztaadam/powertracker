@@ -313,4 +313,34 @@ class ChartsDrawInTest {
         after(500)
         assertTrue("and nothing moves after 700 ms", done.sameAs(snapshot()))
     }
+
+    @Test
+    fun lineChart_tapInspectsPoint_andSecondTapClears() {
+        show(motion = false) {
+            LineChart(
+                series = listOf(
+                    ChartSeries("Squat", red, listOf(160f, 170f, 180f)),
+                    ChartSeries("Bench", Color.Blue, listOf(100f, null, 110f)),
+                ),
+                xLabels = listOf("1 Oct", "", "15 Oct"),
+                pointLabels = listOf("1 Oct", "8 Oct", "15 Oct"),
+            )
+        }
+        compose.onNodeWithText("180").assertExists()
+        compose.onNodeWithText("110").assertExists()
+
+        // Tap middle of the chart -> inspects index 1 (Squat 170, Bench "—", date "8 Oct").
+        val chart = compose.onNodeWithContentDescription("Line chart. Latest: Squat 180 kg, Bench 110 kg")
+        chart.performClick()
+        after(16)
+        compose.onNodeWithText("170").assertExists()
+        compose.onNodeWithText("—").assertExists()
+        compose.onNodeWithText("8 Oct").assertExists()
+
+        // Second tap on the same point returns to latest.
+        chart.performClick()
+        after(16)
+        compose.onNodeWithText("180").assertExists()
+        compose.onNodeWithText("110").assertExists()
+    }
 }

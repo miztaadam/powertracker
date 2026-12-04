@@ -69,6 +69,7 @@ import com.powertracker.ui.plan.builder.WeekdayChips
 import com.powertracker.ui.plan.builder.chooseDaysText
 import com.powertracker.ui.plan.builder.chosenDaysText
 import com.powertracker.ui.plan.dayName
+import com.powertracker.ui.theme.LocalMotion
 import com.powertracker.ui.theme.LocalTrainingMode
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
@@ -233,7 +234,8 @@ private fun TemplateDraft(template: PlanTemplate, draft: PlanDraft, state: Templ
     // The day, its index in the week (for "Day n" while the count is off) and the exercise being swapped.
     var swapping by remember { mutableStateOf<Triple<DayOfWeek, Int, String>?>(null) }
     val listState = rememberLazyListState()
-    LaunchedEffect(state.failed) { if (state.failed) listState.animateScrollToItem(0) }
+    val motion = LocalMotion.current
+    LaunchedEffect(state.failed) { if (state.failed) { if (motion) listState.animateScrollToItem(0) else listState.scrollToItem(0) } }
     LazyColumn(
         Modifier.fillMaxSize().testTag("draft-list"),
         state = listState,

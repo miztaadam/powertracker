@@ -1,13 +1,14 @@
 {
   "name": "grit-web",
   "private": true,
-  "version": "1.29.0",
+  "version": "1.30.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "lint": "node scripts/lint.mjs",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
     "icons": "node scripts/icons.mjs",

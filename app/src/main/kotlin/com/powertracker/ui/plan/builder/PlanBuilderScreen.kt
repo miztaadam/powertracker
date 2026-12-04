@@ -86,6 +86,7 @@ import com.powertracker.ui.library.MuscleOptions
 import com.powertracker.ui.library.PickerEntry
 import com.powertracker.ui.library.rememberExerciseBrowserState
 import com.powertracker.ui.plan.dayName
+import com.powertracker.ui.theme.LocalMotion
 import com.powertracker.ui.theme.PowertrackerTheme
 import com.powertracker.ui.theme.Space
 import kotlinx.datetime.DayOfWeek
@@ -370,8 +371,9 @@ private fun BodyPartsStep(state: PlanBuilderState, actions: PlanBuilderActions) 
 private fun DraftStep(draft: PlanDraft, state: PlanBuilderState, actions: PlanBuilderActions) {
     var swapping by remember { mutableStateOf<Pair<DayOfWeek, String>?>(null) }
     val listState = rememberLazyListState()
+    val motion = LocalMotion.current
     // "Use this plan" is in the bar, wherever the list is scrolled: bring the line into view when a save fails.
-    LaunchedEffect(state.failed) { if (state.failed) listState.animateScrollToItem(0) }
+    LaunchedEffect(state.failed) { if (state.failed) { if (motion) listState.animateScrollToItem(0) else listState.scrollToItem(0) } }
     LazyColumn(
         Modifier.fillMaxSize().testTag("draft-list"),
         state = listState,
@@ -411,8 +413,8 @@ private fun DraftStep(draft: PlanDraft, state: PlanBuilderState, actions: PlanBu
 
 /**
  * The seven weekday chips, Monday first, in a card; [days] are ticked. Each chip is tagged [tagPrefix] + the day's
- * name ("builder-day-MONDAY"). They sit in one row when every short name fits its chip, else in two (Monday to Thursday,
- * then Friday to Sunday): at 320 dp with large text a seventh of the row is too narrow for "Wed".
+ * name ("builder-day-MONDAY"). They sit in as many columns (7, 4, 3, 2, or 1) as let every short name fit whole inside
+ * its chip at the current screen width and text scale.
  */
 @Composable
 fun WeekdayChips(days: Set<DayOfWeek>, onDay: (DayOfWeek) -> Unit, tagPrefix: String, modifier: Modifier = Modifier) {
@@ -422,11 +424,12 @@ fun WeekdayChips(days: Set<DayOfWeek>, onDay: (DayOfWeek) -> Unit, tagPrefix: St
             val style = MaterialTheme.typography.labelLarge
             val density = LocalDensity.current
             val widest = remember(measurer, style, density) { DayOfWeek.entries.maxOf { measurer.measure(shortDayName(it), style).size.width } }
-            // A seventh of the row, less the room on each side of a chip's label, must hold the widest label.
-            // Whole pixels, as the row and the padding are laid out: a chip can come out a pixel narrower than a seventh.
-            val room = with(density) { kotlin.math.floor((maxWidth - Space.xxs * 6).toPx() / 7) - CHOICE_CHIP_PADDING.roundToPx() * 2 }
-            val oneRow = widest <= room
-            val rows = if (oneRow) listOf(DayOfWeek.entries) else listOf(DayOfWeek.entries.take(4), DayOfWeek.entries.drop(4))
+            // Whole pixels, as the row and the padding are laid out: a chip can come out a pixel narrower than an equal share.
+            val cols = listOf(7, 4, 3, 2, 1).firstOrNull { n ->
+                val room = with(density) { kotlin.math.floor((maxWidth - Space.xxs * (n - 1)).toPx() / n) - CHOICE_CHIP_PADDING.roundToPx() * 2 }
+                widest <= room
+            } ?: 1
+            val rows = DayOfWeek.entries.chunked(cols)
             Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 for (row in rows) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
@@ -438,8 +441,8 @@ fun WeekdayChips(days: Set<DayOfWeek>, onDay: (DayOfWeek) -> Unit, tagPrefix: St
                                 modifier = Modifier.weight(1f).testTag("$tagPrefix${day.name}"),
                             )
                         }
-                        // The second row's three chips are as wide as the first row's four.
-                        if (row.size < rows.first().size) Spacer(Modifier.weight((rows.first().size - row.size).toFloat()))
+                        // A shorter last row keeps the same chip width as the full rows above it.
+                        if (row.size < cols) Spacer(Modifier.weight((cols - row.size).toFloat()))
                     }
                 }
             }

@@ -16,7 +16,7 @@ import { SegmentedChoice } from '../../ui/components/SegmentedChoice'
 import { Sparkline } from '../../ui/components/Sparkline'
 import { StatTile } from '../../ui/components/StatTile'
 import type { Tone } from '../../ui/components/tone'
-import { axisLabels } from './axisLabels'
+import { axisLabels, pointLabels } from './axisLabels'
 import { formatDate, formatDayMonth } from './dates'
 import { LIFT_COLOR, LIFT_LABEL } from './lifts'
 
@@ -95,7 +95,7 @@ export function TrendCard({ state, onRange }: { state: ProgressState; onRange: (
       <Eyebrow text="Weekly best e1RM" />
       {series.length > 0 ? (
         // Keyed on the range: a new range is a new line, drawn in again. New data in the same range is not.
-        <LineChart key={state.range} series={series} xLabels={axisLabels(state.weeks)} fillIn />
+        <LineChart key={state.range} series={series} xLabels={axisLabels(state.weeks)} pointLabels={pointLabels(state.weeks)} fillIn />
       ) : (
         // The range selector stays, so a longer range is one tap away.
         <p className="progress-note body-medium">No sessions in this range. Try a longer one.</p>
@@ -205,7 +205,7 @@ export function BodyweightSection({ points }: { points: { date: string; kg: numb
     <section>
       <SectionHeader title="Bodyweight" />
       <Card>
-        <LineChart series={[{ name: 'Latest', color: 'var(--text-secondary)', values: days.map((d) => byDate.get(d) ?? null) }]} xLabels={axisLabels(days)} fillIn />
+        <LineChart series={[{ name: 'Latest', color: 'var(--text-secondary)', values: days.map((d) => byDate.get(d) ?? null) }]} xLabels={axisLabels(days)} pointLabels={pointLabels(days)} fillIn />
       </Card>
     </section>
   )

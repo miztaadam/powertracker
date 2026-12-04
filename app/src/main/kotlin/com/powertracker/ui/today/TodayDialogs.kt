@@ -52,7 +52,11 @@ fun NumberEntryDialog(
 ) {
     val start = initial?.let(::formatKg).orEmpty()
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(start, TextRange(0, start.length))) }
-    val value = field.text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in min..max && (!whole || it % 1.0 == 0.0) }
+    val trimmed = field.text.trim().replace(',', '.')
+    val validFormat = if (whole) trimmed.matches(Regex("^\\d+$")) else trimmed.matches(Regex("^\\d+(\\.\\d+)?$"))
+    val value = if (validFormat) trimmed.toDoubleOrNull()?.takeIf { it in min..max } else null
+    val invalid = field.text.isNotBlank() && value == null
+    val rangeError = if (whole) "Enter a whole number from ${formatKg(min)} to ${formatKg(max)}." else "Enter a number from ${formatKg(min)} to ${formatKg(max)}."
     val focus = remember { FocusRequester() }
 
     AlertDialog(
@@ -65,7 +69,8 @@ fun NumberEntryDialog(
                 value = field,
                 onValueChange = { field = it },
                 singleLine = true,
-                isError = field.text.isNotBlank() && value == null,
+                isError = invalid,
+                supportingText = if (invalid) ({ Text(rangeError) }) else null,
                 textStyle = MaterialTheme.typography.headlineMedium,
                 suffix = unit?.let { { Text(it, style = MaterialTheme.typography.titleSmall) } },
                 keyboardOptions = KeyboardOptions(keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal, imeAction = ImeAction.Done),

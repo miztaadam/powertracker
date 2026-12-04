@@ -256,8 +256,17 @@ export function PlanContent({ state, actions, onOpenSettings, onBuildPlan, onCho
           onSave={(exercise, sets, reps, targetRpe, repsHigh) => {
             if (added.current === dialog) return
             added.current = dialog
-            reported(actions.add(dialog.weekday, exercise ?? dialog.entry, { sets, reps, targetRpe, ...(repsHigh != null ? { repsHigh } : {}) }).then(() => haptic('tick')))
-            setDialog(null)
+            const current = dialog
+            void actions
+              .add(dialog.weekday, exercise ?? dialog.entry, { sets, reps, targetRpe, ...(repsHigh != null ? { repsHigh } : {}) })
+              .then(() => {
+                haptic('tick')
+                setDialog((open) => (open === current ? null : open))
+              })
+              .catch(() => {
+                if (added.current === current) added.current = null
+                setFailures((n) => n + 1)
+              })
           }}
           onDismiss={() => setDialog(null)}
         />
@@ -345,7 +354,7 @@ function DayCard({ section, onAdd, onEdit, onMove, onDelete, onSuperset, onSwapA
   const { rows } = section
   const name = dayName(section.weekday)
   const sets = rows.reduce((sum, row) => sum + row.item.sets, 0)
-  const summary = rows.length === 0 ? 'Rest day' : `${rows.length} ${rows.length === 1 ? 'exercise' : 'exercises'} · ${sets} sets`
+  const summary = rows.length === 0 ? 'Rest day' : `${rows.length} ${rows.length === 1 ? 'exercise' : 'exercises'} · ${sets} ${sets === 1 ? 'set' : 'sets'}`
   return (
     <section aria-label={name} className="plan-day-section" {...slideName(`day-${section.weekday}`)}>
       <Card contentPadding={0} spacing={0} className="plan-day">

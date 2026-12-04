@@ -67,6 +67,7 @@ Kotlin, from the repository root (two separate runs, as CI does; about 11 minute
 
 Web, from `web/` (after `npm ci`):
 
+- `npm run lint` (architecture, offline-only, mobile-native and hygiene checks)
 - `npm run typecheck`
 - `npm test` (unit tests)
 - `npm run build`
@@ -75,7 +76,7 @@ Web, from `web/` (after `npm ci`):
   (the same tests as an Android phone; the spec list is in `.github/workflows/tests.yml`, the web job's last test step)
 - `npx playwright test --project=speed --no-deps --trace off` (the timing checks, alone)
 
-There is no linter in this repository. CI runs on pull requests and pushes to `main`, and by hand on any branch
+There is no Kotlin linter in this repository; `web/` has `npm run lint` (`web/scripts/lint.mjs`). CI runs on pull requests and pushes to `main`, and by hand on any branch
 (the workflow's "Run workflow", or `gh api -X POST repos/<owner>/<repo>/actions/workflows/tests.yml/dispatches -f ref=<branch>`).
 It runs everything above except the timing checks (`--project=speed`): run those yourself. On a push to `main` it
 reports after the live site has updated, so it does not replace the checks on merged main before the push.

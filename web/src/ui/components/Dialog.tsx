@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { closeRequestsSupported, holdCloseRequests } from './closeRequests'
 import { holdHistoryEntry } from './historyCloses'
@@ -109,7 +109,118 @@ export function Dialog({ open, title, children, actions, onDismiss, isolate = tr
     }
   }, [open, isolate])
 
+  // 1.30: 1:1 drag-to-dismiss on bottom sheets (direct style writes during track phase, zero re-renders).
+  const drag = useRef<{
+    id: number
+    startX: number
+    startY: number
+    lastY: number
+    lastT: number
+    vy: number
+    locked: boolean
+    dy: number
+  } | null>(null)
+  const snapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    if (open) return
+    clearTimeout(snapTimer.current)
+    drag.current = null
+  }, [open])
+
   if (!open) return null
+
+  const reducedMotion = () =>
+    document.documentElement.dataset.motion === 'off' ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+  const clearDragStyles = () => {
+    clearTimeout(snapTimer.current)
+    if (panel.current) {
+      panel.current.style.transition = ''
+      panel.current.style.transform = ''
+    }
+    if (scrim.current) {
+      scrim.current.style.transition = ''
+      scrim.current.style.opacity = ''
+    }
+  }
+
+  const onSheetPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (variant !== 'sheet' || (e.pointerType === 'mouse' && e.button !== 0)) return
+    const target = e.target instanceof HTMLElement ? e.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+    clearTimeout(snapTimer.current)
+    drag.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastY: e.clientY,
+      lastT: performance.now(),
+      vy: 0,
+      locked: false,
+      dy: 0,
+    }
+  }
+
+  const onSheetPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    const p = panel.current
+    if (!d || d.id !== e.pointerId || !p) return
+    const dx = e.clientX - d.startX
+    const dy = e.clientY - d.startY
+    if (!d.locked) {
+      if (dy < 8 || Math.abs(dx) > dy) {
+        if (Math.abs(dx) > 12 || dy < -8) drag.current = null
+        return
+      }
+      if (p.scrollTop > 0) return
+      d.locked = true
+      pressedOnScrim.current = false
+      p.setPointerCapture?.(e.pointerId)
+      p.style.transition = 'none'
+      if (scrim.current) scrim.current.style.transition = 'none'
+    }
+    const now = performance.now()
+    const dt = now - d.lastT
+    if (dt > 0) d.vy = (e.clientY - d.lastY) / dt
+    d.lastY = e.clientY
+    d.lastT = now
+    const offset = Math.max(0, dy)
+    d.dy = offset
+    p.style.transform = `translateY(${offset}px)`
+    if (scrim.current) {
+      const h = Math.max(p.offsetHeight, 240)
+      scrim.current.style.opacity = String(Math.max(0.15, 1 - offset / (h * 1.1)))
+    }
+  }
+
+  const finishSheetDrag = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const d = drag.current
+    const p = panel.current
+    if (!d || d.id !== e.pointerId) return
+    drag.current = null
+    if (!d.locked || !p) return
+    p.releasePointerCapture?.(e.pointerId)
+    const threshold = Math.min(120, Math.max(64, p.offsetHeight * 0.25))
+    const shouldDismiss = !cancelled && (d.dy > threshold || (d.dy > 32 && d.vy > 0.5))
+    if (shouldDismiss) {
+      clearDragStyles()
+      dismiss.current()
+      return
+    }
+    if (reducedMotion()) {
+      clearDragStyles()
+      return
+    }
+    p.style.transition = 'transform 200ms cubic-bezier(0.32, 0.72, 0, 1)'
+    p.style.transform = 'translateY(0)'
+    if (scrim.current) {
+      scrim.current.style.transition = 'opacity 200ms cubic-bezier(0.32, 0.72, 0, 1)'
+      scrim.current.style.opacity = '1'
+    }
+    snapTimer.current = setTimeout(clearDragStyles, 220)
+  }
 
   const trapTab = (e: KeyboardEvent) => {
     if (e.key !== 'Tab' || !panel.current) return
@@ -155,6 +266,10 @@ export function Dialog({ open, title, children, actions, onDismiss, isolate = tr
         aria-label={header != null ? title : undefined}
         tabIndex={-1}
         onKeyDown={trapTab}
+        onPointerDown={variant === 'sheet' ? onSheetPointerDown : undefined}
+        onPointerMove={variant === 'sheet' ? onSheetPointerMove : undefined}
+        onPointerUp={variant === 'sheet' ? (e) => finishSheetDrag(e, false) : undefined}
+        onPointerCancel={variant === 'sheet' ? (e) => finishSheetDrag(e, true) : undefined}
       >
         {header ?? (
           <h2 id={titleId} className="gr-dialog-title headline-small">
