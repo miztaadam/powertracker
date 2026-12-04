@@ -35,7 +35,8 @@ fun AdviceCard(
     icon: ImageVector,
     tag: String,
     title: String,
-    body: String,
+    /** Left out (null) when the title says it all, as on the cloud backup's cards. */
+    body: String?,
     modifier: Modifier = Modifier,
     primaryAction: String? = null,
     onPrimary: () -> Unit = {},
@@ -52,7 +53,7 @@ fun AdviceCard(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (body != null) Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         content?.invoke(this)
         if (primaryAction != null || secondaryAction != null) {

@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.foundation.ScrollState
 import com.powertracker.domain.guide.GuideScreenId
 import com.powertracker.domain.library.Library
 import com.powertracker.domain.library.MuscleGroup
@@ -72,11 +75,13 @@ class ScreenshotTest {
         for (exercise in Library.all()) CatalogueThumbnails.load(exercise.name)
     }
 
-    private fun render(name: String, tab: Tab?, mode: TrainingMode = TrainingMode.POWERLIFTING, content: @Composable () -> Unit) {
+    private fun render(name: String, tab: Tab?, mode: TrainingMode = TrainingMode.POWERLIFTING, prepare: () -> Unit = {}, content: @Composable () -> Unit) {
         var dark by mutableStateOf(true)
         compose.setContent { ShowcaseFrame(dark, tab, mode, content) }
         for (mode in listOf(true, false)) {
             dark = mode
+            compose.waitForIdle()
+            prepare()
             compose.waitForIdle()
             // Not captureToImage(): under Robolectric it waits for a frame-drawn callback that never
             // comes and times out. Drawing the Compose root view into a bitmap gives the same pixels
@@ -155,12 +160,12 @@ class ScreenshotTest {
     fun planKnownBests() = render("plan-known-bests", Tab.PLAN) { PlanShowcase(knownBests = true) }
 
     @Test
-    // Tall enough for the whole screen, the guide's row (1.16) and the version line included.
-    @Config(qualifiers = "w412dp-h1530dp-xhdpi")
+    // Tall enough for the whole screen, the Cloud backup section (1.31), the guide's row (1.16) and the version line included.
+    @Config(qualifiers = "w412dp-h2010dp-xhdpi")
     fun settings() = render("settings", null) { SettingsShowcase() }
 
     @Test
-    @Config(qualifiers = "w412dp-h1530dp-xhdpi")
+    @Config(qualifiers = "w412dp-h2010dp-xhdpi")
     fun settingsStrictPress() = render("settings-strict-press", null) { SettingsShowcase(strictPress = true) }
 
     // The bodybuilding side (bodybuilding mode spec §7): its blue look and label, its own Today, Plan, Coach and Progress.
@@ -181,7 +186,7 @@ class ScreenshotTest {
     fun progressBodybuilding() = render("progress-bodybuilding", Tab.PROGRESS, TrainingMode.BODYBUILDING) { ProgressBodybuildingShowcase() }
 
     @Test
-    @Config(qualifiers = "w412dp-h1460dp-xhdpi")
+    @Config(qualifiers = "w412dp-h1830dp-xhdpi")
     fun settingsBodybuilding() = render("settings-bodybuilding", null, TrainingMode.BODYBUILDING) {
         SettingsShowcase(bodybuilding = true)
     }
@@ -325,6 +330,23 @@ class ScreenshotTest {
 
     @Test
     fun coachSkipBodybuilding() = render("coach-skip-bodybuilding", Tab.COACH, TrainingMode.BODYBUILDING) { CoachSkipShowcase(TrainingMode.BODYBUILDING) }
+
+    // 1.31, the cloud backup: the code screen at a first launch, and Settings' section with its file backup under it.
+    @Test
+    fun cloudCode() = render("cloud-code", Tab.TODAY) { CloudCodeShowcase() }
+
+    @Test
+    fun settingsCloud() {
+        val scroll = ScrollState(0)
+        render("settings-cloud", null, prepare = {
+            // The section at the top of the screen, once: where Training style starts is the top of what scrolls.
+            if (scroll.value == 0) {
+                val top = compose.onNodeWithText("Training style", ignoreCase = true).fetchSemanticsNode().positionInRoot.y
+                val section = compose.onNodeWithTag("cloud-section").fetchSemanticsNode().positionInRoot.y
+                compose.runOnUiThread { scroll.dispatchRawDelta(section - top) }
+            }
+        }) { SettingsCloudShowcase(scroll) }
+    }
 
     @Test
     fun lock() = render("lock", null) { LockScreen(noDeviceLock = false, onUnlock = {}, onContinue = {}) }

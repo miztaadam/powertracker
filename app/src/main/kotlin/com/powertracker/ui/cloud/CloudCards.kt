@@ -1,0 +1,172 @@
+package com.powertracker.ui.cloud
+
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.powertracker.data.cloud.CloudApi
+import com.powertracker.data.cloud.CloudBackupService
+import com.powertracker.data.cloud.CloudCrypto
+import com.powertracker.data.cloud.CloudError
+import com.powertracker.data.cloud.CloudResult
+import com.powertracker.data.cloud.CloudState
+import com.powertracker.data.cloud.UploadOutcome
+import com.powertracker.domain.cloud.CloudBackupPolicy
+import com.powertracker.ui.components.AdviceCard
+import com.powertracker.ui.theme.Tone
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+
+/*
+ * The cloud backup as the screens see it (1.31), as web/src/state/useCloudBackup.ts and web/src/screens/cloud/CloudCards.tsx
+ * have it: the Settings status line, what the screens can do with the backup, and the two cards on Today. A failed
+ * request never shows here but on the status line and the 7-day card.
+ */
+
+const val CLOUD_TAG = "Cloud backup"
+const val SAVE_CODE_CARD = "Save your backup code. You'll need it on a new phone."
+const val FAILING_CARD = "Your log hasn't been backed up for 7 days."
+const val SHOW_CODE = "Show code"
+const val TRY_NOW = "Try now"
+const val EXPORT_A_BACKUP_FILE = "Export a backup file"
+const val UPDATE_GRIT_LINE = "Update Grit to keep backing up"
+const val CLOUD_UNREACHABLE = "Couldn't reach the backup. Check your connection and try again."
+
+/**
+ * The Settings status line for [state] at [nowMs]: "Last saved today, 18:04", "… yesterday, 18:04", "… 9 days ago",
+ * "Not saved yet", or [UPDATE_GRIT_LINE]. Days are calendar days on the phone's clock, and the time is 24-hour `HH:mm`.
+ */
+fun cloudStatusLine(state: CloudState?, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (state?.updateNeeded == true) return UPDATE_GRIT_LINE
+    val at = state?.lastSuccessAt ?: return CloudBackupPolicy.lastSavedLine(null, "")
+    val then = Instant.ofEpochMilli(at).atZone(zone)
+    val days = ChronoUnit.DAYS.between(then.toLocalDate(), Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()).toInt()
+    return CloudBackupPolicy.lastSavedLine(days, clockTime(at, zone))
+}
+
+/** `HH:mm` on the phone's clock, 24-hour whatever the locale, as on the web. */
+fun clockTime(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val t = Instant.ofEpochMilli(ms).atZone(zone)
+    return String.format(Locale.ROOT, "%02d:%02d", t.hour, t.minute)
+}
+
+/** What turning the switch off and deleting came to. */
+enum class SwitchResult { OK, UNREACHABLE }
+
+/**
+ * What the screens do with the cloud backup. [api] is the app's one [CloudApi], for "Delete them"; [scope] runs the
+ * upload that turning the switch on asks for, so leaving Settings does not stop it.
+ */
+class CloudControls(
+    val service: CloudBackupService,
+    private val api: CloudApi,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) {
+    /** The state, followed live. A store that cannot be read shows as nothing saved and no card, never a crash. */
+    val state: Flow<CloudState> = service.store.state.catch { }
+
+    suspend fun current(): CloudState = service.store.current()
+
+    /** The code and the device id, made once. */
+    suspend fun ensureCode(): CloudState = service.store.ensureCode()
+
+    /** "I've saved it": the code is saved, the code screen seen, and the takeover lead said. */
+    suspend fun markSaved() = service.store.update { it.copy(codeSaved = true, screenSeen = true, takenOver = false) }
+
+    /** The code screen closed any other way (Back, a tap outside, Restore from it): seen, not saved. */
+    suspend fun markScreenSeen() = service.store.update { it.copy(screenSeen = true, takenOver = false) }
+
+    /** An upload now, whatever the hour's limit: Try now. */
+    suspend fun tryNow(nowMs: Long): UploadOutcome = service.maybeUpload(force = true, nowMs = nowMs)
+
+    /**
+     * The "Back up automatically" switch. On resumes under the same code, with a forced upload at once. Off with
+     * [deleteFromServer]: off first, so no new upload starts, then the running one is let finish, then every copy is
+     * deleted. When the server cannot be reached the switch goes back on and [SwitchResult.UNREACHABLE] is returned.
+     */
+    suspend fun setOn(on: Boolean, deleteFromServer: Boolean, nowMs: Long): SwitchResult {
+        val store = service.store
+        if (on) {
+            store.update { it.copy(on = true, pendingSince = it.pendingSince ?: nowMs) }
+            scope.launch { service.maybeUpload(force = true, nowMs = nowMs) }
+            return SwitchResult.OK
+        }
+        store.update { it.copy(on = false) }
+        if (!deleteFromServer) return SwitchResult.OK
+        // An upload under way would put a copy back straight after the delete.
+        while (true) (service.uploadInFlight() ?: break).join()
+        val code = store.ensureCode().code!!
+        val deleted = api.deleteAll(CloudCrypto.deriveKeys(code))
+        // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete.
+        if (deleted is CloudResult.Failed && deleted.error != CloudError.NOT_FOUND) {
+            store.update { it.copy(on = true) }
+            return SwitchResult.UNREACHABLE
+        }
+        // Nothing is left on the server: turned back on, the log goes up again rather than count as unchanged.
+        store.update { it.copy(lastHash = null, lastSuccessAt = null, pendingSince = null) }
+        return SwitchResult.OK
+    }
+}
+
+/** Today's cloud cards, when due, and what their buttons do. */
+data class CloudCardsUi(
+    /** "Save your backup code…": the code screen was closed without "I've saved it". */
+    val saveCode: Boolean = false,
+    /** "Your log hasn't been backed up for 7 days." */
+    val failing: Boolean = false,
+    val onShowCode: () -> Unit = {},
+    val onTryNow: () -> Unit = {},
+    val onExport: () -> Unit = {},
+) {
+    /** How many cards are drawn. */
+    val count: Int get() = (if (saveCode) 1 else 0) + (if (failing) 1 else 0)
+
+    companion object {
+        /** The cards [state] calls for at [nowMs]; none while it is unread. */
+        fun of(state: CloudState?, nowMs: Long, onShowCode: () -> Unit, onTryNow: () -> Unit, onExport: () -> Unit): CloudCardsUi =
+            if (state == null) {
+                CloudCardsUi()
+            } else {
+                CloudCardsUi(
+                    saveCode = CloudBackupPolicy.saveCodeCardDue(state.on, state.screenSeen, state.codeSaved),
+                    failing = CloudBackupPolicy.failingCardDue(state.on, state.pendingSince, nowMs),
+                    onShowCode = onShowCode,
+                    onTryNow = onTryNow,
+                    onExport = onExport,
+                )
+            }
+    }
+}
+
+/** The cloud cards as items of Today's list (1.31): next to the welcome-back card, before the exercises. */
+fun LazyListScope.cloudCards(ui: CloudCardsUi?) {
+    if (ui == null) return
+    if (ui.saveCode) {
+        item(key = "cloud-save-code") {
+            AdviceCard(
+                Tone.INFO, Icons.Outlined.Info, CLOUD_TAG, SAVE_CODE_CARD, null, Modifier.testTag("cloud-save-code"),
+                primaryAction = SHOW_CODE, onPrimary = ui.onShowCode,
+            )
+        }
+    }
+    if (ui.failing) {
+        item(key = "cloud-failing") {
+            AdviceCard(
+                Tone.WARNING, Icons.Filled.WarningAmber, CLOUD_TAG, FAILING_CARD, null, Modifier.testTag("cloud-failing"),
+                // A failure stays on this card, quietly: no message, no dialog.
+                primaryAction = TRY_NOW, onPrimary = ui.onTryNow,
+                secondaryAction = EXPORT_A_BACKUP_FILE, onSecondary = ui.onExport,
+            )
+        }
+    }
+}

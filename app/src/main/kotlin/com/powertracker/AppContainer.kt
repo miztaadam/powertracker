@@ -17,5 +17,7 @@ class AppContainer(context: Context) {
     val advice = AdviceRepository(db)
     val settings = SettingsRepository(context)
     val backup = BackupService(db, settings)
-    val cloud = CloudBackupService(backup, CloudStore(settings.store), CloudApi(), isNewUser = training::isNewUser, enabled = true)
+    /** The app's one client of the backup server: the uploads' and Settings' "Delete them". */
+    val cloudApi = CloudApi()
+    val cloud = CloudBackupService(backup, CloudStore(settings.store), cloudApi, isNewUser = training::isNewUser, enabled = true)
 }

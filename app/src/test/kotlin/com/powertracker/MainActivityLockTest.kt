@@ -14,6 +14,8 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.powertracker.data.AppSettings
 import com.powertracker.data.SettingsRepository
+import com.powertracker.data.cloud.CloudState
+import com.powertracker.data.cloud.CloudStore
 import com.powertracker.platform.AppLock
 import com.powertracker.platform.CloudBackupWorker
 import androidx.work.WorkInfo
@@ -66,6 +68,8 @@ class MainActivityLockTest {
             settings.update { AppSettings(appLock = appLock) }
             // The empty database is a new user: this device has seen the guide, so the first-launch gate stays shut.
             settings.markGuideSeen()
+            // And its cloud backup's code screen, so nothing opens over the app (1.31). The store is one per process.
+            CloudStore(settings.store).update { CloudState(screenSeen = true, codeSaved = true) }
         }
         return ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
     }
@@ -81,9 +85,25 @@ class MainActivityLockTest {
         val work = WorkManager.getInstance(app)
         assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.UNIQUE_WORK).get().single().state)
         assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.DAILY_WORK).get().single().state)
-        // Nothing ran: no cloud state was written.
-        val keys = runBlocking { SettingsRepository(app).store.data.first() }.asMap().keys.map { it.name }
-        assertEquals(emptyList<String>(), keys.filter { it.startsWith("cloud:") })
+        // Nothing ran: no upload was tried, and none succeeded.
+        val state = runBlocking { CloudStore(SettingsRepository(app).store).current() }
+        assertEquals(null, state.lastAttemptAt)
+        assertEquals(null, state.lastSuccessAt)
+        assertEquals(null, state.pendingSince)
+    }
+
+    @Test
+    fun launch_withTheLockOn_asksForTheLaunchRunOnlyOnceUnlocked() {
+        launch(appLock = true)
+        awaitShown("Unlock")
+        val work = WorkManager.getInstance(app)
+        // The daily run is scheduled at once; the launch's run waits for the lock to open.
+        assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.DAILY_WORK).get().single().state)
+        assertEquals(emptyList<WorkInfo>(), work.getWorkInfosForUniqueWork(CloudBackupWorker.UNIQUE_WORK).get())
+
+        compose.runOnIdle { checkNotNull(unlock)() }
+        awaitShown("Coach")
+        assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.UNIQUE_WORK).get().single().state)
     }
 
     @Test

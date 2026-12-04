@@ -10,6 +10,14 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.powertracker.data.AppSettings
 import com.powertracker.data.SettingsRepository
+import com.powertracker.data.cloud.CloudState
+import com.powertracker.data.cloud.CloudStore
+import com.powertracker.ui.cloud.CODE_TITLE
+import com.powertracker.ui.cloud.SAVED_IT
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertTrue
 import com.powertracker.platform.AppLock
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -19,7 +27,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** MainActivity turns the guide's first-launch gate on (1.16): a new install opens on the guide. */
+/**
+ * MainActivity turns the guide's first-launch gate on (1.16) and the cloud backup's code screen (1.31): a new install
+ * opens on the code screen, then the guide.
+ */
 @RunWith(RobolectricTestRunner::class)
 class MainActivityGuideTest {
     @get:Rule
@@ -37,6 +48,8 @@ class MainActivityGuideTest {
             val settings = SettingsRepository(app)
             settings.update { AppSettings() }
             settings.forgetGuideSeen()
+            // A new install has no cloud backup state either (the store is one per process).
+            CloudStore(settings.store).update { CloudState() }
         }
     }
 
@@ -47,8 +60,11 @@ class MainActivityGuideTest {
     }
 
     @Test
-    fun aNewInstall_opensOnTheGuide() {
+    fun aNewInstall_opensOnTheCodeScreen_thenTheGuide() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(CODE_TITLE).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodes(hasTestTag("guide")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText(SAVED_IT).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("guide")).fetchSemanticsNodes().isNotEmpty() }
     }
 }

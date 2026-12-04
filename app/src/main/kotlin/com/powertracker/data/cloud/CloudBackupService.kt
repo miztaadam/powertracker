@@ -90,17 +90,19 @@ class CloudBackupService(
         val result = CompletableDeferred<UploadOutcome>()
         running = Run(result, force)
         scope.async {
-            val outcome = try {
-                upload(force, nowMs)
+            var outcome = UploadOutcome.FAILED
+            try {
+                outcome = upload(force, nowMs)
             } catch (e: CancellationException) {
-                UploadOutcome.FAILED
+                outcome = UploadOutcome.FAILED
             } catch (e: Exception) {
-                UploadOutcome.FAILED
+                outcome = UploadOutcome.FAILED
             } finally {
-                // Cleared before the result is given, so a caller woken by it finds no run at work.
+                // Cleared before the result is given, so a caller woken by it finds no run at work. The result is given
+                // whatever ended the run, an Error included, so no caller waits for ever.
                 withContext(NonCancellable) { gate.withLock { running = null } }
+                result.complete(outcome)
             }
-            result.complete(outcome)
         }
         return result
     }

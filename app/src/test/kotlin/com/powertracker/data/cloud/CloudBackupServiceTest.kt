@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -311,5 +312,25 @@ class CloudBackupServiceTest {
         val state = p.state()
         assertFalse(state.takeoverPending)
         assertEquals(T0 + 2 * MINUTE, state.pendingSince)
+    }
+
+    /**
+     * A run that dies of an Error (not an Exception) still answers: FAILED, and the next run starts. BackupService is
+     * final, so the Error comes from the empty-log check, which runs in the same try as the export.
+     */
+    @Test
+    fun cloudUploadErrorInTheRunStillAnswersFailed() = runBlocking {
+        val p = phones.phone()
+        p.addSession("2026-12-01")
+        var dies = true
+        val cloud = CloudBackupService(
+            p.backup, p.store, server.api(),
+            isNewUser = { if (dies) throw Error("broken") else false },
+            enabled = true, scope = p.scope,
+        )
+        assertEquals(UploadOutcome.FAILED, withTimeout(5_000) { cloud.maybeUpload(true, T0) })
+        assertNull(cloud.uploadInFlight())
+        dies = false
+        assertEquals(UploadOutcome.UPLOADED, withTimeout(5_000) { cloud.maybeUpload(true, T0) })
     }
 }

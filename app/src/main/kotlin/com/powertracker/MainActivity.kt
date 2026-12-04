@@ -23,16 +23,18 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
     private var lockEnabled: Boolean? = AppLock.lastEnabled
     private var gate by mutableStateOf(LockGate.LOADING)
+    private lateinit var cloudScheduler: WorkManagerCloudScheduler
+    /** The launch's cloud backup run is asked for once, the first time the app is open (1.31). */
+    private var launchRunRequested = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Edge to edge is enforced on current Android; this also keeps status-bar icons readable in both themes.
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as PowertrackerApp).container
-        // The cloud backup: a run now (the hourly throttle applies) and the daily one. Only here, not in
-        // PowertrackerApp, which every test starts.
-        val cloudScheduler = WorkManagerCloudScheduler(this)
-        cloudScheduler.request(force = false)
+        // The cloud backup: the daily run now, and a run once the lock is open (refreshGate; the hourly throttle
+        // applies). Only here, not in PowertrackerApp, which every test starts.
+        cloudScheduler = WorkManagerCloudScheduler(this)
         cloudScheduler.scheduleDaily()
         lifecycleScope.launch {
             container.settings.settings.map { it.appLock }.distinctUntilChanged().collect { enabled ->
@@ -43,7 +45,7 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             ModeTheme(container.settings.settings) {
-                LockGateHost(gate, onUnlock = ::askToUnlock, onContinue = ::open) { AppShell(container, guideOnFirstLaunch = true, cloudScheduler = cloudScheduler) }
+                LockGateHost(gate, onUnlock = ::askToUnlock, onContinue = ::open) { AppShell(container, guideOnFirstLaunch = true, cloudScheduler = cloudScheduler, cloudOnFirstLaunch = true) }
             }
         }
     }
@@ -63,7 +65,14 @@ class MainActivity : FragmentActivity() {
         gate = AppLock.gate(lockEnabled, AppLock.isAvailable(this))
         when (gate) {
             // Also with app lock off, so that switching it on in Settings does not lock the session it was switched on in.
-            LockGate.OPEN -> AppLock.markUnlocked()
+            LockGate.OPEN -> {
+                AppLock.markUnlocked()
+                // The app opening with the lock open: the launch's upload, never while the log is locked away.
+                if (!launchRunRequested) {
+                    launchRunRequested = true
+                    cloudScheduler.request(force = false)
+                }
+            }
             LockGate.LOCKED -> if (onScreen) askToUnlock()
             LockGate.LOADING, LockGate.NO_DEVICE_LOCK -> Unit
         }
