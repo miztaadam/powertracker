@@ -58,11 +58,8 @@ export async function findBackup(
  * its first upload, and uploads the restored log once under this device. The forced run is started, not awaited.
  */
 export async function adoptRestoredCode(db: GritDb, found: FoundBackup, nowMs: number): Promise<void> {
-  // A run that started before the restore would write its answer over the adopted code: let it finish first, and any
-  // run that starts meanwhile.
-  while (uploadInFlight(db)) await uploadInFlight(db)?.catch(() => undefined)
   await ensureCode(db) // the device id, when this phone has none yet
-  await writeCloudState(db, {
+  const adopted = {
     code: found.code,
     takeoverPending: true,
     codeSaved: true,
@@ -71,6 +68,21 @@ export async function adoptRestoredCode(db: GritDb, found: FoundBackup, nowMs: n
     lastHash: null,
     lastSuccessAt: found.copy.savedAt,
     pendingSince: null,
-  })
+  }
+  // A run that started before the restore would write its answer over the adopted code: let it finish first, and any
+  // run that starts meanwhile. The write is made in the same turn as the check that found none, so no run (a page-hide
+  // upload, say) can start in between under the old code. One asked for while the write goes in is waited for, and the
+  // write made again after it.
+  for (;;) {
+    const busy = uploadInFlight(db)
+    if (busy != null) {
+      await busy.catch(() => undefined)
+      continue
+    }
+    await writeCloudState(db, adopted)
+    const after = uploadInFlight(db)
+    if (after == null) break
+    await after.catch(() => undefined)
+  }
   void maybeUpload(db, { force: true, nowMs })
 }
