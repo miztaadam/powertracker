@@ -5,6 +5,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.powertracker.data.AppSettings
 import com.powertracker.data.SettingsRepository
 import com.powertracker.platform.AppLock
@@ -27,6 +30,8 @@ class MainActivityGuideTest {
 
     @Before
     fun setUp() {
+        // MainActivity queues the cloud backup's work; the test WorkManager keeps it queued (no network is ever met).
+        WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         AppLock.reset()
         runBlocking {
             val settings = SettingsRepository(app)

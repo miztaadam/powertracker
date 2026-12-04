@@ -55,6 +55,7 @@ import com.powertracker.domain.model.MissPoint
 import com.powertracker.domain.model.PlateCount
 import com.powertracker.domain.model.SkipReason
 import com.powertracker.domain.model.TrainingMode
+import com.powertracker.platform.CloudScheduler
 import com.powertracker.ui.coach.WelcomeBackCard
 import com.powertracker.platform.systemToday
 import com.powertracker.ui.components.EmptyState
@@ -142,8 +143,9 @@ fun TodayScreen(
     restTimer: RestTimerUi? = null,
     onOpenPlan: () -> Unit = {},
     onOpenExercise: ((Long) -> Unit)? = null,
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
 ) {
-    val viewModel = rememberTodayViewModel(training, advice, settings, today)
+    val viewModel = rememberTodayViewModel(training, advice, settings, today, cloudScheduler = cloudScheduler)
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     val setLogged by rememberUpdatedState(onSetLogged)
@@ -237,6 +239,7 @@ fun rememberTodayViewModel(
     settings: SettingsRepository,
     today: () -> LocalDate = ::systemToday,
     owner: ViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner for the Today view model" },
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
 ): TodayViewModel {
     // One view model per calendar day: coming back to the app the next morning starts a fresh day.
     var date by remember { mutableStateOf(today()) }
@@ -246,7 +249,7 @@ fun rememberTodayViewModel(
     }
     // The view model is keyed by the day it was opened for, but gets the real clock: a view model
     // left over from an earlier day must see that the day has changed and stop writing.
-    return viewModel(viewModelStoreOwner = owner, key = "today-$date", factory = TodayViewModel.factory(training, advice, settings, today))
+    return viewModel(viewModelStoreOwner = owner, key = "today-$date", factory = TodayViewModel.factory(training, advice, settings, today, cloudScheduler))
 }
 
 private val HEADER_DATE = DateTimeFormatter.ofPattern("EEEE d MMMM")

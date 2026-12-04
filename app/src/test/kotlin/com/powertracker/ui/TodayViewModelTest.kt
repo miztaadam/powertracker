@@ -122,6 +122,23 @@ class TodayViewModelTest {
     }
 
     @Test
+    fun finishSession_requestsForcedCloudBackup() {
+        runBlocking { training.logSet(training.startSession(today, null, null), set(squat, 140.0)) }
+        val requests = mutableListOf<Boolean>()
+        val vm = TodayViewModel(training, advice, settings, cloudScheduler = { force -> requests += force }) { today }.also { vm ->
+            viewModels += vm
+            collectors.launch { vm.state.collect {} }
+        }
+        await("state") { !vm.state.value.loading }
+        assertEquals(emptyList<Boolean>(), requests)
+
+        vm.finishSession()
+
+        await("summary") { vm.state.value.summary != null }
+        assertEquals(listOf(true), requests)
+    }
+
+    @Test
     fun finishedSession_staysFinished_whenTheAppIsOpenedAgain() {
         runBlocking { training.logSet(training.startSession(today, null, null), set(squat, 140.0)) }
         val first = viewModel()

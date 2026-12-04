@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.powertracker.platform.CloudScheduler
 import com.powertracker.ui.guide.GuideExit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -105,10 +106,11 @@ object Routes {
 /**
  * [guideOnFirstLaunch] turns on the guide's first-launch gate (1.16). Off unless asked for: MainActivity asks; every
  * test that draws the shell keeps it off, as its empty database is exactly a new user who has not seen the guide.
+ * [cloudScheduler] is asked for a cloud backup run when a session is finished; only MainActivity gives a real one.
  */
 @Composable
-fun AppShell(container: AppContainer, guideOnFirstLaunch: Boolean = false) =
-    AppShell(container.training, container.advice, container.settings, container.backup, guideOnFirstLaunch)
+fun AppShell(container: AppContainer, guideOnFirstLaunch: Boolean = false, cloudScheduler: CloudScheduler = CloudScheduler.NONE) =
+    AppShell(container.training, container.advice, container.settings, container.backup, guideOnFirstLaunch, cloudScheduler)
 
 /** The tabs and the screens behind them, over the app's repositories. */
 @Composable
@@ -118,6 +120,7 @@ fun AppShell(
     settings: SettingsRepository,
     backup: BackupService,
     guideOnFirstLaunch: Boolean = false,
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
 ) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -208,6 +211,7 @@ fun AppShell(
                     restTimer = rest.restTimer,
                     onOpenPlan = ::goalsChanged,
                     onOpenExercise = { nav.navigate(Routes.exerciseHistory(it)) },
+                    cloudScheduler = cloudScheduler,
                 )
             }
             composable(Tab.COACH.route) { CoachScreen(training, advice, settings, onOpenPlan = ::goalsChanged, onCheckIn = ::checkIn) }
@@ -227,7 +231,7 @@ fun AppShell(
                 val todayEntry = remember(entry) { nav.getBackStackEntry(Tab.TODAY.route) }
                 ExercisesScreen(
                     training, settings,
-                    todayViewModel = rememberTodayViewModel(training, advice, settings, owner = todayEntry),
+                    todayViewModel = rememberTodayViewModel(training, advice, settings, owner = todayEntry, cloudScheduler = cloudScheduler),
                     onOpenPlan = { openTab(Tab.PLAN) },
                     onOpenToday = { openTab(Tab.TODAY) },
                 )

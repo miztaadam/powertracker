@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.powertracker.platform.AppLock
 import com.powertracker.platform.LockGate
+import com.powertracker.platform.WorkManagerCloudScheduler
 import com.powertracker.ui.AppShell
 import com.powertracker.ui.lock.LockGateHost
 import com.powertracker.ui.ModeTheme
@@ -28,6 +29,11 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as PowertrackerApp).container
+        // The cloud backup: a run now (the hourly throttle applies) and the daily one. Only here, not in
+        // PowertrackerApp, which every test starts.
+        val cloudScheduler = WorkManagerCloudScheduler(this)
+        cloudScheduler.request(force = false)
+        cloudScheduler.scheduleDaily()
         lifecycleScope.launch {
             container.settings.settings.map { it.appLock }.distinctUntilChanged().collect { enabled ->
                 AppLock.lastEnabled = enabled
@@ -37,7 +43,7 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             ModeTheme(container.settings.settings) {
-                LockGateHost(gate, onUnlock = ::askToUnlock, onContinue = ::open) { AppShell(container, guideOnFirstLaunch = true) }
+                LockGateHost(gate, onUnlock = ::askToUnlock, onContinue = ::open) { AppShell(container, guideOnFirstLaunch = true, cloudScheduler = cloudScheduler) }
             }
         }
     }

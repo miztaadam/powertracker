@@ -9,9 +9,16 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.powertracker.data.AppSettings
 import com.powertracker.data.SettingsRepository
 import com.powertracker.platform.AppLock
+import com.powertracker.platform.CloudBackupWorker
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,6 +43,8 @@ class MainActivityLockTest {
 
     @Before
     fun setUp() {
+        // MainActivity queues the cloud backup's work; the test WorkManager keeps it queued (no network is ever met).
+        WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         AppLock.reset()
         AppLock.now = { clock }
         AppLock.deviceLockAvailable = { true }
@@ -64,6 +73,18 @@ class MainActivityLockTest {
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     private fun awaitShown(text: String) = compose.waitUntil(5_000) { shown(text) }
+
+    @Test
+    fun launch_queuesTheCloudBackupWithoutRunningIt() {
+        launch(appLock = false)
+        compose.waitForIdle()
+        val work = WorkManager.getInstance(app)
+        assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.UNIQUE_WORK).get().single().state)
+        assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.DAILY_WORK).get().single().state)
+        // Nothing ran: no cloud state was written.
+        val keys = runBlocking { SettingsRepository(app).store.data.first() }.asMap().keys.map { it.name }
+        assertEquals(emptyList<String>(), keys.filter { it.startsWith("cloud:") })
+    }
 
     @Test
     fun `the activity can host the biometric prompt`() {
