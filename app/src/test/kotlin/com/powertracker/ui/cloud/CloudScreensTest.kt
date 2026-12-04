@@ -39,6 +39,7 @@ import com.powertracker.data.cloud.CloudState
 import com.powertracker.data.cloud.CloudStore
 import com.powertracker.data.cloud.FakeBackupServer
 import com.powertracker.data.cloud.FindResult
+import com.powertracker.data.cloud.CloudCrypto
 import com.powertracker.data.cloud.UploadOutcome
 import com.powertracker.data.db.SessionEntity
 import com.powertracker.data.isNewUser
@@ -504,6 +505,78 @@ class CloudScreensTest {
         server.hold = null
         val list = runBlocking { cloud.service.findBackup(state().code!!, null) }
         assertTrue("the server keeps no copy", list is FindResult.Failed)
+    }
+
+    /** Switched on, the switch is free again once on is written: the upload it starts is not waited for. */
+    @Test
+    fun settingsCloudSwitchOn_returnsBeforeTheUpload() {
+        addSession("2026-11-11")
+        runBlocking { store.ensureCode() }
+        write { it.copy(on = false) }
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.hold = held
+        try {
+            // The answer comes while the upload is still held.
+            val answer = runBlocking { kotlinx.coroutines.withTimeout(3_000) { cloud.setOn(true, false, now).await() } }
+            assertEquals(SwitchResult.OK, answer)
+            server.awaitCalls(1)
+            assertTrue(state().on)
+
+            // And on screen: off at once is asked, while the upload is still held.
+            write { it.copy(on = false) }
+            settingsScreen()
+            flip()
+            awaitState { it.on }
+            flip()
+            awaitShown(ASK_DELETE_BACKUPS)
+            click(KEEP_THEM)
+            awaitState { !it.on }
+        } finally {
+            held.countDown()
+        }
+    }
+
+    /**
+     * A switch-off with Delete them while a restore runs waits for it: the delete is of the restored backup's code (this
+     * phone's from then), after the restore and its claim, never of the code the restore replaced.
+     */
+    @Test
+    fun switchOffDuringRestore_deletesTheAdoptedCodeAfterIt() {
+        val theirs = phones.phone()
+        runBlocking {
+            theirs.addSession("2026-11-11")
+            assertEquals(UploadOutcome.UPLOADED, theirs.cloud.maybeUpload(true, now))
+        }
+        val code = runBlocking { theirs.state() }.code!!
+        val mine = runBlocking { store.ensureCode() }.code!!
+        val found = (runBlocking { service.findBackup(code) } as FindResult.Found).backup
+        server.calls.clear()
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.hold = held
+        val restored: kotlinx.coroutines.Deferred<Boolean>
+        val off: kotlinx.coroutines.Deferred<SwitchResult>
+        try {
+            // Both asked at once, the restore first.
+            restored = cloud.restoreAndAdopt(backup, found, found.file, now)
+            off = cloud.setOn(false, true, now)
+            // The first request (the restore's claim) waits at the server meanwhile.
+            server.awaitCalls(1)
+        } finally {
+            held.countDown()
+        }
+        runBlocking {
+            assertTrue(restored.await())
+            assertEquals(SwitchResult.OK, off.await())
+        }
+        server.hold = null
+        val adopted = CloudCrypto.deriveKeys(code).backupId
+        val deletes = server.calls.filter { it.op == "delete" }
+        assertEquals(listOf(adopted), deletes.map { it.id })
+        assertFalse(server.calls.any { it.id == CloudCrypto.deriveKeys(mine).backupId })
+        // The claim went first: the delete came after the restore's takeover.
+        assertTrue(server.ops().indexOf("takeover") in 0 until server.ops().indexOf("delete"))
+        assertEquals(code, state().code)
+        assertFalse(state().on)
     }
 
     // ---- Today ----
