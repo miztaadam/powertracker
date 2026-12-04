@@ -1,6 +1,6 @@
 # Cloud Backup Implementation Plan
 
-- **Status:** In progress
+- **Status:** Complete (awaiting publish)
 - **Branch:** `ccr-2f9842b5-owq43n`
 - **Target version:** `1.31` (Android `versionCode` 51)
 

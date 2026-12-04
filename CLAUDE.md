@@ -112,8 +112,10 @@ reports after the live site has updated, so it does not replace the checks on me
 - **Back on a phone** closes the open dialog two ways: `closeRequests.ts` (Android) and
   `historyCloses.ts` (iPhone and iPad), both in `web/src/ui/components/`. The router and the
   screens that use Back for their own steps make their history calls through `historyCloses.ts`; keep it so.
-- **Nothing leaves the phone.** The Android app removes the internet permission, and the web app's
-  headers allow connections to its own address only. Do not add network calls.
+- **Only backups leave the phone.** Since 1.31 each app sends its log, encrypted on the phone with the
+  lifter's recovery code, to `/api/backup/` on Grit's own Vercel project, and nothing else. The Android app
+  has the internet permission for that alone; the web app's headers still allow connections to its own
+  address only. Add no other network call.
 - **Tools that work here:** JDK 17 or newer (CI uses 21), Android SDK platform 37 via `local.properties`,
   Node 22 (no version is pinned).
 - **If Maven Central answers HTTP 429** on a first download, rerun with `--max-workers=1`.

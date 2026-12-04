@@ -184,7 +184,7 @@ Asked for by the owner on 2026-11-30, passing on a user's request: "being able t
 - **Not checked:** a real iPhone or Android phone, real Safari, a screen reader, and an installed 1.29 updating to 1.30 on a phone. GitHub Actions CI run `46916494167` on `main` started on push.
 
 
-## 1.31 (in progress, branch `ccr-2f9842b5-owq43n`): cloud backup with a recovery code (both apps)
+## 1.31 (built and checked 2026-12-04, not yet published, branch `ccr-2f9842b5-owq43n`): cloud backup with a recovery code (both apps)
 
 Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/specs/2026-12-03-cloud-backup-design.md). Plan: [`docs/exec-plans/2026-12-04-cloud-backup.md`](exec-plans/2026-12-04-cloud-backup.md).
 
@@ -211,3 +211,47 @@ Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/s
 - **Not checked yet:** the daily clean-up's registration. Vercel registers cron jobs for production deployments only, so it is checked after release.
 - **Known limits:** two uploads for the same backup at the same moment can lose one manifest update, and on a busy day the 50-new-backup cap can let one or two extra through. The apps upload one at a time, so this is accepted.
 - A day counter, `preview/meta/new-ids-2026-12-04.json`, remains in the preview area. The clean-up removes such counters after 2 days.
+
+**What the lifter gets (both apps; backup file format unchanged at version 8):**
+- **Cloud backup with a recovery code.** Each phone makes a recovery code (`GRIT-` and five groups of five letters and digits) and backs its log up automatically, encrypted on the phone with that code, to Grit's own server on the `grit` Vercel project. No accounts, no email. The server stores only encrypted bytes it cannot read; up to 10 copies are kept, one per day.
+- **First launch after the update** (and a fresh install): "Your cloud backup is on" shows the code, with **Save code…** (the share sheet), **I've saved it**, and "Have a code from another phone? Restore from it". It opens after App lock and before the new-user guide. Closed any other way, a Today card "Save your backup code. You'll need it on a new phone." stays until **I've saved it**.
+- **Settings, "Cloud backup":** "Last saved today, 18:04" (or "Not saved yet", "Last saved 9 days ago", "Update Grit to keep backing up"), **Show recovery code**, **Restore from cloud backup**, and **Back up automatically**. Turning it off asks "Also delete your backups from the server?" (**Keep them** / **Delete them**). The old Export/Restore buttons stay, under "Backup file".
+- **Restore from cloud backup:** type the code (case, spaces, dashes and the look-alikes O/0, I/L/1 don't matter), see "Backup from <date>, <time> · N workouts", **Restore** or **Choose an older copy**. It runs the usual restore (the "too new" refusal, the plans-lost warning, "Replace all data?"). Only after a successful restore does this phone take the code over; the old phone, at its next upload, makes a new code and shows it at its next launch with "Your backup code was used to restore another phone. This phone now backs up with a new code."
+- **When it backs up:** after a finished workout (at once), and otherwise at most once an hour when the log changed. Android: in the background with WorkManager (at launch, after Finish, and once a day), waiting for a connection, so nothing is lost if Grit is closed. Web: while Grit is open (at launch, after Finish, when the page is hidden); a pending change goes up at the next launch.
+- **When it keeps failing:** after 7 days with something to back up and no success, a Today card "Your log hasn't been backed up for 7 days." with **Try now** and **Export a backup file**. On the web this replaces the 14-day export reminder, which now shows only when cloud backup is off. Android gains the card (it had no reminder). A failure never opens a dialog.
+
+**What changes in what leaves the phone:**
+- **Only backups leave the phone.** Since 1.31 each app sends its log, encrypted on the phone with the lifter's recovery code, to `/api/backup/` on Grit's own Vercel project, and nothing else. The backup id and write key go in headers, never in a URL.
+- **Android:** the app has the internet permission again, for the backup alone. WorkManager adds `ACCESS_NETWORK_STATE` and `RECEIVE_BOOT_COMPLETED`. Plain-text (non-HTTPS) traffic is forbidden by the network security config. `allowBackup` stays `false` (Google's own app backup stays off).
+- **Web:** the Content-Security-Policy is unchanged (`connect-src 'self'`): the calls are same-origin. `src/cloud/api.ts` is the only file allowed to call `fetch` for the network (`npm run lint`); the service worker never serves `/api/`.
+- **The server** is `web/api/` (Vercel Functions) with the private Blob store `grit-backups`: production under `prod/`, branch previews under `preview/`, so previews never touch real backups. Limits: 2 MB per upload, 12 uploads an hour per backup, 50 new backups a day. A daily clean-up (Vercel cron, 03:17 UTC, protected by `CRON_SECRET`) deletes backups with no upload for 2 years.
+- `CLAUDE.md`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md` and `web/README.md` now say so.
+
+**Known limits (to tell the owner and friends):**
+- **The recovery code is the only key.** Lose it and the backup can't be read, by anyone; there is nothing to recover it from. Automatic backup only helps someone who kept their code somewhere other than the phone.
+- **On iPhone, clearing Safari's website data** (or Safari removing it) deletes the code together with the log.
+- **A restore replaces the whole log** on the phone it runs on, as a file restore does.
+- **A takeover's new code shows at the next launch**, not in the middle of use (a background failure never opens a dialog).
+- **No locking on the server's manifest and its new-backup counter:** two uploads for the same backup at the same moment can lose one manifest update, and on a busy day one or two extra new backups can slip past the cap of 50. The apps upload one at a time, so this is accepted.
+- **An Android attempt that was not forced is not retried soon:** when the launch run or the daily run fails, its retry 30 seconds later counts as a too-early attempt and stops, so the backup waits for the next app start, finished workout or daily run. A finished workout's upload is forced, and waits only for a connection.
+- **The Hobby plan's Blob allowance is unconfirmed:** neither the documentation search nor the API showed its storage and operation limits, or what happens when they are used up.
+- **Restoring into the Android app itself is not checked on a phone** (no spare phone, and a check must never replace a real log). The shared test vectors (`web/src/backup/__fixtures__/cloud-vectors.json`) are what show that the two apps make and read the same encrypted bytes.
+
+**Phone checks for this release:** README item 10 (the code screen, "Last saved" on each real app), and in `docs/manual-checks.md` four new checks: a throwaway Safari tab makes a backup, Chrome on Android restores it (in an Incognito tab if a real log is kept in Chrome), the Safari tab then shows the takeover and a new code, and on the real apps only the non-destructive checks (the code screen appears once, "Last saved", the switch off with **Keep them** stops uploads, a workout finished with no signal goes up later). Never restore a cloud backup into a real app.
+
+**Release steps added for this release (after publish):**
+- **The daily clean-up's registration:** Vercel registers cron jobs for production deployments only. After the push to `main`, check in the Vercel project (Settings, Cron Jobs) that `/api/backup-cleanup` is listed at `17 3 * * *`.
+- **The server on production:** a `POST` to the live site's `/api/backup/list` with no headers answers 426 with a short JSON error, not the app's HTML page.
+
+**Verification (on branch `ccr-2f9842b5-owq43n`, 2026-12-04, nothing published, run one at a time on this cloud VM):**
+- **Versions:** Android `versionName` `1.31`, `versionCode` `51`; web `1.31.0` (`package.json` and both fields at the top of `package-lock.json`). `appVersion.test.ts`: 12 of 12 passed.
+- **Shared rules (`domain/`):** `:domain:allTests` (forced to rerun): **1,071 JVM tests and 1,126 JS/Node tests passed**, 0 failed, 0 skipped. `:domain:checkWebDomain` passed (the generated web copy is up to date).
+- **Android (`app/`):** `:app:testDebugUnitTest` (forced to rerun): **1,306 tests in 98 classes; 1,305 passed, 0 failed, 1 skipped** (the same skip as before).
+- **Web (`web/`):** `npm ci`; `npm run lint` (0 issues); `npm run typecheck` (clean); `npm test`: **1,864 tests in 114 files passed**; `npm run build` (clean, `dist/assets/index-FB0r-GCW.js`, 27 precache entries).
+- **Full browser pass as an iPhone (`npx playwright test --trace off`):** **558 passed, 12 skipped (the same 12 as before), 0 failed**: 552 browser tests and the 6 timing checks.
+- **Browser pass as an Android phone (`E2E_UA=android`, the 18 spec files in CI's list, including `cloudBackup.spec.ts`):** **286 passed, 12 skipped, 0 failed.**
+- **Timing checks alone (`--project=speed --no-deps --trace off`):** **6 of 6 passed** on this 2-core VM, including the mode switch (cold Pump drew 79 frames; the floor is 63). No timing limit was changed.
+- **Android release build (`:app:assembleRelease`):** passed with R8 and WorkManager; `app-release-unsigned.apk` is 3.7 MB (3,695,693 bytes); `output-metadata.json` says `versionName` `1.31`, `versionCode` `51`. Unsigned, as always, and not handed over. Its merged manifest's permissions: `INTERNET` (new: the app's own manifest no longer removes it), `ACCESS_NETWORK_STATE` and `RECEIVE_BOOT_COMPLETED` (new: merged in by WorkManager), the app's existing `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`, `VIBRATE`, `WAKE_LOCK` and `USE_BIOMETRIC`, and two from AndroidX libraries, `USE_FINGERPRINT` and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (not compared with a 1.30 build); `allowBackup="false"`; the network security config (no plain-text traffic) is set.
+- **Screenshots:** the six Android Settings shots and the two Android `settings-cloud-*` shots (they show the Settings version line) were re-shot; only "Grit 1.30" → "Grit 1.31" changed in each. The six web Settings shots came out unchanged: their frame ends above the version line since the Cloud backup section was added. 15 other web shots differed from the committed ones by a few pixels of scroll position or anti-aliasing (this container never reproduces them byte for byte); they were not committed.
+- Preview smoke test: (controller fills in)
+- **Not checked:** a real iPhone or Android phone, real Safari, a screen reader, CI on this branch, a 1.30 install updating to 1.31 on a phone, restoring a cloud backup into the Android app on a phone (the shared test vectors stand in for it), the daily clean-up's registration (production only), and the Hobby plan's Blob allowance.

@@ -4,14 +4,19 @@ Tracks active work, recent releases, and archived design/execution plans.
 
 ## Active Plans
 
+None.
+
+## Completed Plans
+
 | Plan | Status | Scope | Notes |
 |---|---|---|---|
-| [exec-plans/2026-12-04-cloud-backup.md](exec-plans/2026-12-04-cloud-backup.md) | In progress | Cloud backup with a recovery code (both apps, a small Vercel server) | Spec: [superpowers/specs/2026-12-03-cloud-backup-design.md](superpowers/specs/2026-12-03-cloud-backup-design.md); target 1.31 |
+| [exec-plans/2026-12-04-cloud-backup.md](exec-plans/2026-12-04-cloud-backup.md) | Complete (awaiting publish) | Cloud backup with a recovery code (both apps, a small Vercel server) | Spec: [superpowers/specs/2026-12-03-cloud-backup-design.md](superpowers/specs/2026-12-03-cloud-backup-design.md); release 1.31, built and checked on branch `ccr-2f9842b5-owq43n`, waiting for the owner's "publish" |
 
 ## Recent Releases (in [next-update.md](next-update.md))
 
 | Version | Date | Summary |
 |---|---|---|
+| 1.31 | not yet published | Cloud backup with a recovery code (both apps; encrypted on the phone, to Grit's own Vercel project) |
 | 1.30 | 2026-12-02 | Agent harness, docs gardening, interactive Progress charts (both apps), web sheet drag-to-dismiss & touch polish, narrow Android Settings fix |
 | 1.29 | 2026-12-01 | Working around an injury (joint load map, swap on Plan, held weights on Today, Coach card) |
 | 1.28 | 2026-12-01 | Lagging body part card offers a selection of exercises to add (up to 3) |
