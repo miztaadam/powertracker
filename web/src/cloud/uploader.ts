@@ -14,21 +14,36 @@ import { cloudDisabled, ensureCode, readCloudState, startNewCode, writeCloudStat
 export type UploadOutcome = 'disabled' | 'off' | 'empty' | 'unchanged' | 'throttled' | 'uploaded' | 'failed' | 'takenOver' | 'updateNeeded'
 
 /** The run in progress for each database: a call made while one runs gets that run's result. */
-const running = new WeakMap<GritDb, Promise<UploadOutcome>>()
+const running = new WeakMap<GritDb, { promise: Promise<UploadOutcome>; force: boolean }>()
+/** A forced run waiting for an unforced one to finish, for each database: forced callers meanwhile share it. */
+const forcedNext = new WeakMap<GritDb, Promise<UploadOutcome>>()
 
 export function maybeUpload(db: GritDb, opts: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
   const current = running.get(db)
-  if (current) return current
-  const run = upload(db, opts)
-    .catch((): UploadOutcome => 'failed')
-    .finally(() => running.delete(db))
-  running.set(db, run)
-  return run
+  if (current == null) return start(db, opts)
+  if (!opts.force || current.force) return current.promise
+  // A forced call (a finished session, Try now) is not lost in an unforced run that may be throttled: it runs after.
+  const waiting = forcedNext.get(db)
+  if (waiting) return waiting
+  const next = current.promise.then(() => {
+    forcedNext.delete(db)
+    return maybeUpload(db, opts)
+  })
+  forcedNext.set(db, next)
+  return next
 }
 
-/** The run in progress for `db`, if any (for tests, and for callers that must wait for it). */
+function start(db: GritDb, opts: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
+  const promise = upload(db, opts)
+    .catch((): UploadOutcome => 'failed')
+    .finally(() => running.delete(db))
+  running.set(db, { promise, force: opts.force })
+  return promise
+}
+
+/** What is still to run for `db`, if anything (for tests, and for callers that must wait for it). */
 export function uploadInFlight(db: GritDb): Promise<UploadOutcome> | null {
-  return running.get(db) ?? null
+  return forcedNext.get(db) ?? running.get(db)?.promise ?? null
 }
 
 async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: number }): Promise<UploadOutcome> {

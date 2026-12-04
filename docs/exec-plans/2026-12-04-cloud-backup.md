@@ -128,7 +128,7 @@ The vite preview server answers unknown paths with `index.html` and status 200, 
 
 ## Client upload order (both apps: web `maybeUpload`, Android `CloudBackupService.maybeUpload`)
 
-Single-flight: a call made while one runs gets the running call's result.
+Single-flight: a call made while one runs gets the running call's result. A forced call that arrives during a non-forced run waits for it, then runs once forced (forced callers meanwhile share that one run).
 
 1. Return `disabled` if the test seam is set (web `cloudDisabled()`, Android `enabled == false`), and `off` if `on` is false.
 2. If `takeoverPending`, claim first, before the hash check and the throttle: call `takeOver`.

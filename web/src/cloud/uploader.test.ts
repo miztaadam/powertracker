@@ -34,6 +34,8 @@ function fakeServer() {
     up: true,
     /** Answers instead of the server when set. */
     answer: null as null | ((op: BackupOp) => Response),
+    /** While set, each request waits for it before it is answered. */
+    hold: null as Promise<void> | null,
     calls: [] as Call[],
     uploads: () => server.calls.filter((c) => c.op === 'upload'),
   }
@@ -41,6 +43,7 @@ function fakeServer() {
     const op = url.replace('/api/backup/', '') as BackupOp
     const headers = new Headers(init.headers)
     server.calls.push({ op, device: headers.get('X-Grit-Device'), id: headers.get('X-Grit-Id') })
+    if (server.hold) await server.hold
     if (!server.up) throw new TypeError('Failed to fetch')
     if (server.answer) return server.answer(op)
     // Node's Request does not take jsdom's AbortSignal: the signal stays with the client.
@@ -256,6 +259,49 @@ describe('cloud uploader', () => {
     await addSession(db, '2026-12-02')
     server.now = T0 + 61 * MINUTE
     expect(await maybeUpload(db, { force: false, nowMs: T0 + 61 * MINUTE })).toBe('uploaded')
+  })
+
+  it('cloudTakeoverPending_failure_keepsEarlierPendingSince', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    await ensureCode(db)
+    await writeCloudState(db, { takeoverPending: true, pendingSince: T0 - 180 * MINUTE })
+    server.up = false
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('failed')
+    expect((await readCloudState(db)).pendingSince).toBe(T0 - 180 * MINUTE)
+  })
+
+  it('cloudUpload_forcedDuringUnforcedRun_runsForcedAfter', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: false, nowMs: T0 })).toBe('uploaded')
+
+    // A change within the hour: an unforced run would be throttled. Its claim is held open.
+    await addSession(db, '2026-12-02')
+    await writeCloudState(db, { takeoverPending: true })
+    let release!: () => void
+    server.hold = new Promise<void>((resolve) => (release = resolve))
+    const unforced = maybeUpload(db, { force: false, nowMs: T0 + MINUTE })
+    await vi.waitFor(() => expect(server.calls.map((c) => c.op)).toEqual(['upload', 'takeover']))
+
+    // A finished session asks for a forced run meanwhile; so does a second caller.
+    const forced = maybeUpload(db, { force: true, nowMs: T0 + 2 * MINUTE })
+    const forcedAgain = maybeUpload(db, { force: true, nowMs: T0 + 2 * MINUTE })
+    expect(forcedAgain).toBe(forced)
+    expect(forced).not.toBe(unforced)
+    // An unforced call still joins the running run.
+    expect(maybeUpload(db, { force: false, nowMs: T0 + 2 * MINUTE })).toBe(unforced)
+    expect(uploadInFlight(db)).not.toBeNull()
+
+    server.hold = null
+    release()
+    expect(await unforced).toBe('throttled')
+    expect(await forced).toBe('uploaded')
+    expect(server.calls.map((c) => c.op)).toEqual(['upload', 'takeover', 'upload'])
+    expect(uploadInFlight(db)).toBeNull()
+    expect((await readCloudState(db)).lastAttemptAt).toBe(T0 + 2 * MINUTE)
   })
 
   it('cloudUpload_concurrentCalls_uploadOnce', async () => {

@@ -52,8 +52,9 @@ export async function findBackup(input: string, day?: string): Promise<{ ok: tru
  * its first upload, and uploads the restored log once under this device. The forced run is started, not awaited.
  */
 export async function adoptRestoredCode(db: GritDb, found: FoundBackup, nowMs: number): Promise<void> {
-  // A run that started before the restore would write its answer over the adopted code: let it finish first.
-  await uploadInFlight(db)?.catch(() => undefined)
+  // A run that started before the restore would write its answer over the adopted code: let it finish first, and any
+  // run that starts meanwhile.
+  while (uploadInFlight(db)) await uploadInFlight(db)?.catch(() => undefined)
   await ensureCode(db) // the device id, when this phone has none yet
   await writeCloudState(db, {
     code: found.code,

@@ -203,26 +203,43 @@ describe('restore from cloud', () => {
     const a = await phoneA(server, [0, 1])
     const aDevice = (await readCloudState(a.db)).device
 
-    // Phone B had its own code and log; it restores phone A's backup.
+    // Phone B had its own code and log, backed up once, with a later change still waiting (throttled).
     const b = await openDb()
     await addSession(b, '2026-12-01')
-    const own = await ensureCode(b)
+    expect(await maybeUpload(b, { force: true, nowMs: T0 + DAY })).toBe('uploaded')
+    await addSession(b, '2026-12-02')
+    expect(await maybeUpload(b, { force: false, nowMs: T0 + DAY + 60_000 })).toBe('throttled')
+    const own = await readCloudState(b)
+    expect(own.lastHash).not.toBeNull()
+    expect(own.pendingSince).not.toBeNull()
+    expect(own.lastSuccessAt).toBe(T0 + DAY)
+
+    // It restores phone A's backup. The server is held, so the state can be read before the forced run answers.
     const f = await found(grit.recoveryCodeDisplay(a.code))
     await restoreBackup(b, f.file)
     server.calls.length = 0
     server.now = T0 + 3 * DAY
+    let release!: () => void
+    server.hold = new Promise<void>((resolve) => (release = resolve))
     await adoptRestoredCode(b, f, T0 + 3 * DAY)
+    await vi.waitFor(() => expect(server.ops()).toEqual(['takeover']))
 
-    // Set at once, before the forced run has answered.
-    const adopted = await readCloudState(b)
-    expect(adopted).toMatchObject({
+    // Every field of "After a cloud restore".
+    expect(await readCloudState(b)).toEqual({
+      ...own,
       code: a.code,
-      device: own.device,
+      takeoverPending: true,
       codeSaved: true,
       screenSeen: true,
       takenOver: false,
+      lastHash: null,
+      lastSuccessAt: f.copy.savedAt,
+      pendingSince: null,
     })
+    expect(f.copy.savedAt).toBe(T0 + DAY)
 
+    server.hold = null
+    release()
     expect(await uploadInFlight(b)).toBe('uploaded')
     expect(server.calls.map((c) => [c.op, c.device, c.id])).toEqual([
       ['takeover', own.device, f.keys.backupId],
