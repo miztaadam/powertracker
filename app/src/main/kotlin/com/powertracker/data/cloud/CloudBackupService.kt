@@ -34,7 +34,8 @@ class FoundBackup(
 
 sealed interface FindResult {
     data class Found(val backup: FoundBackup) : FindResult
-    data class Failed(val error: FindError) : FindResult
+    /** [copies]: given only when no day was asked for and the newest copy cannot be opened, so an older one can be. */
+    data class Failed(val error: FindError, val copies: List<CopyInfo>? = null) : FindResult
 }
 
 /**
@@ -164,7 +165,8 @@ class CloudBackupService(
 
     /**
      * The backup the typed code unlocks: its copies, and the copy saved on [day] (the newest when no day is given),
-     * decrypted and decoded. A code that is not well formed asks nothing of the server.
+     * decrypted and decoded. A code that is not well formed asks nothing of the server. When no day was given and the
+     * newest copy cannot be opened (CORRUPT or TOO_NEW), the failure carries the copies, so an older one can be chosen.
      */
     suspend fun findBackup(input: String, day: String? = null): FindResult {
         // Spaces, tabs, line breaks, no-break spaces and byte-order marks come with a code pasted from a message.
@@ -192,16 +194,18 @@ class CloudBackupService(
                 if (downloaded.error == CloudError.UPDATE_GRIT) FindError.UPDATE_GRIT else FindError.UNREACHABLE,
             )
         }
+        // The newest copy cannot be opened: the older ones may still be.
+        fun unopenable(error: FindError) = FindResult.Failed(error, if (day == null) copies else null)
         val text = try {
             CloudCrypto.open(keys, envelope)
         } catch (e: CloudDecryptException) {
             // Not locked with this code, or damaged.
-            return FindResult.Failed(FindError.CORRUPT)
+            return unopenable(FindError.CORRUPT)
         }
         return when (val decoded = Backup.decode(text)) {
             is BackupResult.Ok -> FindResult.Found(FoundBackup(code, keys, copies, copy, decoded.file, text))
-            is BackupResult.TooNew -> FindResult.Failed(FindError.TOO_NEW)
-            is BackupResult.Corrupt -> FindResult.Failed(FindError.CORRUPT)
+            is BackupResult.TooNew -> unopenable(FindError.TOO_NEW)
+            is BackupResult.Corrupt -> unopenable(FindError.CORRUPT)
         }
     }
 

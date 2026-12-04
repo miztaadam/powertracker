@@ -29,6 +29,12 @@ const FIND_ERRORS: Record<FindError, string> = {
   TOO_NEW: 'Update Grit to restore this backup.',
 }
 
+/** The newest copy could not be opened, and older ones are offered in its place. */
+const NEWEST_UNOPENABLE: Record<'CORRUPT' | 'TOO_NEW', string> = {
+  CORRUPT: "The newest copy can't be opened. Choose an older one.",
+  TOO_NEW: 'Update Grit to restore this backup.',
+}
+
 const mediumDate = (ms: number) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(ms))
 
 /** "1 Dec 2026, 18:04": when a copy was saved. */
@@ -37,7 +43,8 @@ export const copyLabel = (copy: CopyInfo) => `${mediumDate(copy.savedAt)}, ${clo
 type Step =
   | { kind: 'code' }
   | { kind: 'summary'; found: FoundBackup }
-  | { kind: 'copies'; found: FoundBackup }
+  /** The copies to choose from, found with `code`. */
+  | { kind: 'copies'; code: string; copies: CopyInfo[] }
   | { kind: 'question'; found: FoundBackup; pending: PendingRestore }
 
 export type RestoreFromCloudDialogProps = {
@@ -75,8 +82,14 @@ export function RestoreFromCloudDialog({ db, onClose, now = Date.now }: RestoreF
   const find = (code: string, day?: string) =>
     work(async () => {
       const result = await findBackup(code, day)
-      if (result.ok) setStep({ kind: 'summary', found: result.found })
-      else setError(FIND_ERRORS[result.error])
+      if (result.ok) return setStep({ kind: 'summary', found: result.found })
+      // The newest copy cannot be opened: the older ones are offered instead.
+      const older = result.copies?.slice(1) ?? []
+      if ((result.error === 'CORRUPT' || result.error === 'TOO_NEW') && older.length > 0) {
+        setStep({ kind: 'copies', code, copies: older })
+        return setError(NEWEST_UNOPENABLE[result.error])
+      }
+      setError(FIND_ERRORS[result.error])
     })
 
   const restoreNow = async (found: FoundBackup, pending: PendingRestore) => {
@@ -120,7 +133,7 @@ export function RestoreFromCloudDialog({ db, onClose, now = Date.now }: RestoreF
           </>
         ) : step.kind === 'summary' ? (
           <>
-            {step.found.copies.length > 1 && <QuietButton text="Choose an older copy" onClick={() => setStep({ kind: 'copies', found: step.found })} />}
+            {step.found.copies.length > 1 && <QuietButton text="Choose an older copy" onClick={() => setStep({ kind: 'copies', code: step.found.code, copies: step.found.copies })} />}
             <PrimaryButton text="Restore" onClick={() => offer(step.found)} enabled={!busy} compact />
           </>
         ) : undefined
@@ -134,9 +147,9 @@ export function RestoreFromCloudDialog({ db, onClose, now = Date.now }: RestoreF
       )}
       {step.kind === 'copies' && (
         <ul className="cloud-copies" aria-label="Copies">
-          {step.found.copies.map((copy) => (
+          {step.copies.map((copy) => (
             <li key={copy.day}>
-              <SecondaryButton text={copyLabel(copy)} onClick={() => find(step.found.code, copy.day)} enabled={!busy} />
+              <SecondaryButton text={copyLabel(copy)} onClick={() => find(step.code, copy.day)} enabled={!busy} />
             </li>
           ))}
         </ul>

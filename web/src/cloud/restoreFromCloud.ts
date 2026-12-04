@@ -17,9 +17,13 @@ export type FindError = 'NO_BACKUP' | 'UNREACHABLE' | 'UPDATE_GRIT' | 'TOO_NEW' 
 
 /**
  * The backup the typed code unlocks: its copies, and the copy saved on `day` (the newest when no day is given),
- * decrypted and decoded. A code that is not well formed asks nothing of the server.
+ * decrypted and decoded. A code that is not well formed asks nothing of the server. When no day was given and the
+ * newest copy cannot be opened (CORRUPT or TOO_NEW), the failure carries the copies, so an older one can be chosen.
  */
-export async function findBackup(input: string, day?: string): Promise<{ ok: true; found: FoundBackup } | { ok: false; error: FindError }> {
+export async function findBackup(
+  input: string,
+  day?: string,
+): Promise<{ ok: true; found: FoundBackup } | { ok: false; error: FindError; copies?: CopyInfo[] }> {
   // Spaces, tabs, line breaks and no-break spaces come with a code pasted from a message.
   const code = grit.recoveryCodeNormalize(input.replace(/\s/gu, ''))
   if (code == null) return { ok: false, error: 'NO_BACKUP' }
@@ -35,15 +39,17 @@ export async function findBackup(input: string, day?: string): Promise<{ ok: tru
   const downloaded = await downloadCopy(keys, copy.day)
   if (!downloaded.ok) return { ok: false, error: downloaded.error === 'UPDATE_GRIT' ? 'UPDATE_GRIT' : 'UNREACHABLE' }
 
+  // The newest copy cannot be opened: the older ones may still be.
+  const unopenable = (error: 'CORRUPT' | 'TOO_NEW') => (day == null ? { ok: false as const, error, copies } : { ok: false as const, error })
   let text: string
   try {
     text = await open(keys, downloaded.value)
   } catch {
     // A CloudDecryptError: not locked with this code, or damaged.
-    return { ok: false, error: 'CORRUPT' }
+    return unopenable('CORRUPT')
   }
   const decoded = decodeBackup(text)
-  if (!decoded.ok) return { ok: false, error: decoded.kind === 'TOO_NEW' ? 'TOO_NEW' : 'CORRUPT' }
+  if (!decoded.ok) return unopenable(decoded.kind === 'TOO_NEW' ? 'TOO_NEW' : 'CORRUPT')
   return { ok: true, found: { code, keys, copies, copy, file: decoded.file, text } }
 }
 

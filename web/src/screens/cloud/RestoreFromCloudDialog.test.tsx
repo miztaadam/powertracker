@@ -2,7 +2,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { newCode } from '../../cloud/crypto'
+import { uploadCopy } from '../../cloud/api'
+import { deriveKeys, newCode, seal } from '../../cloud/crypto'
 import { ensureCode, readCloudState } from '../../cloud/state'
 import type { GritDb } from '../../db/db'
 import { grit } from '../../domain'
@@ -86,6 +87,41 @@ describe('Restore from cloud backup', () => {
     await find(grit.recoveryCodeDisplay(newCode()))
     expect(await screen.findByText(UNREACHABLE)).toBeInTheDocument()
     expect(await readCloudState(db)).toEqual(before)
+  })
+
+  it('restoreDialog_newestUnopenable_offersTheOlderCopies', async () => {
+    const server = fakeCloudServer(NOW - 2 * DAY)
+    const code = newCode()
+    await startSession(theirs, addDays(TODAY, -2))
+    await uploadAs(theirs, code, NOW - 2 * DAY)
+    // Today's copy is damaged: it does not open with this code.
+    server.now = NOW - 30 * 60_000
+    const keys = await deriveKeys(code)
+    const damaged = await seal(await deriveKeys(newCode()), 'not this code')
+    expect((await uploadCopy(keys, (await readCloudState(theirs)).device!, damaged)).ok).toBe(true)
+    server.now = NOW
+    show()
+
+    await find(grit.recoveryCodeDisplay(code))
+    expect(await screen.findByText("The newest copy can't be opened. Choose an older one.")).toBeInTheDocument()
+    // Only the older copy is offered; chosen, its summary.
+    const older = `${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(NOW - 2 * DAY))}, ${hhmm(NOW - 2 * DAY)}`
+    const newestLabel = `${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(NOW - 30 * 60_000))}, ${hhmm(NOW - 30 * 60_000)}`
+    expect(dialog().queryByRole('button', { name: newestLabel })).toBeNull()
+    await userEvent.click(dialog().getByRole('button', { name: older }))
+    expect(await screen.findByText(`Backup from ${older} · 1 workout`)).toBeInTheDocument()
+  })
+
+  it('restoreDialog_onlyCopyUnopenable_saysSoOnTheCodeStep', async () => {
+    fakeCloudServer(NOW)
+    const code = newCode()
+    const keys = await deriveKeys(code)
+    expect((await uploadCopy(keys, 'some-phone', await seal(await deriveKeys(newCode()), 'x'))).ok).toBe(true)
+    show()
+    await find(grit.recoveryCodeDisplay(code))
+    // No older copy to choose: the code step's own message.
+    expect(await screen.findByText(NO_BACKUP)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Recovery code' })).toBeInTheDocument()
   })
 
   it('restoreDialog_restore_thenAdopts', async () => {

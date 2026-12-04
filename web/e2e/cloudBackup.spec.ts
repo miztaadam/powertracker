@@ -2,6 +2,8 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { handleBackup, type BackupOp } from '../api/_lib/backupServer'
 import { memoryStore } from '../api/_lib/memoryStore'
 import type { BlobStore } from '../api/_lib/store'
+import { deriveKeys } from '../src/cloud/crypto'
+import { GritDomain } from '../src/domain/generated/powertracker-domain.mjs'
 import { WEDNESDAY, dialogListening, readAllTables, seedFlatBench, tabBar, tap } from './helpers'
 import { CLOUD_ON } from './storage'
 
@@ -218,6 +220,31 @@ test('htmlAnswer_staysQuiet', async ({ page }) => {
   await restore.getByRole('textbox', { name: 'Recovery code' }).fill(code)
   await restore.getByRole('button', { name: 'Find backup' }).click()
   await expect(restore.getByText("Couldn't reach the backup. Check your connection and try again.")).toBeVisible()
+})
+
+test('restore_newestCopyUnopenable_offersAnOlderOne', async ({ page }) => {
+  const store = memoryStore()
+  const seen = await serve(page, store)
+  const code = await firstOpen(page)
+  await seedFlatBench(page)
+  await expect.poll(() => seen.map((s) => `${s.op} ${s.status}`)).toEqual(['upload 200'])
+  // A day later the same phone's copy is damaged: the right header, then nothing that opens.
+  const keys = await deriveKeys(GritDomain.getInstance().recoveryCodeNormalize(code)!)
+  const damaged = new Uint8Array([0x47, 0x52, 0x54, 0x31, ...new Array<number>(60).fill(0)])
+  const headers = { 'X-Grit-Api': '1', 'X-Grit-Id': keys.backupId, 'X-Grit-Key': keys.writeKey, 'X-Grit-Device': seen[0]!.device! }
+  const put = await handleBackup('upload', new Request('https://grit.test/api/backup/upload', { method: 'POST', headers, body: damaged }), store, NOW_MS + 86_400_000, 'preview/')
+  expect(put.status).toBe(200)
+
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Restore from cloud backup' }).click()
+  const restore = page.getByRole('dialog', { name: 'Restore from cloud backup' })
+  await restore.getByRole('textbox', { name: 'Recovery code' }).fill(code)
+  await restore.getByRole('button', { name: 'Find backup' }).click()
+  await expect(restore.getByText("The newest copy can't be opened. Choose an older one.")).toBeVisible()
+  // Only the older copy is offered, and it opens.
+  await expect(restore.getByRole('listitem')).toHaveCount(1)
+  await restore.getByRole('button', { name: /, 09:41$/ }).click()
+  await expect(restore.getByText(/^Backup from .+, 09:41 · 6 workouts$/)).toBeVisible()
 })
 
 test('failingCardAfter7Days', async ({ page }) => {

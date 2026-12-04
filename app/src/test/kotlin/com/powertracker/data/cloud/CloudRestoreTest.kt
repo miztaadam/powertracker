@@ -54,6 +54,7 @@ class CloudRestoreTest {
         }
 
     private fun failed(error: FindError) = FindResult.Failed(error)
+    private fun FindResult.errorOf(): FindError? = (this as? FindResult.Failed)?.error
     private fun dayOf(ms: Long) = FakeBackupServer.utcDay(ms)
 
     /** A backup file of the given version, sealed and uploaded under a new code. */
@@ -142,8 +143,13 @@ class CloudRestoreTest {
         val p = phones.phone()
         p.addSession("2026-11-10")
         val code = sealedUnderNewCode(versionNine(p))
-        assertEquals(failed(FindError.TOO_NEW), p.cloud.findBackup(code))
+        // The copies come with the answer, so an older one can be chosen.
+        val r = p.cloud.findBackup(code) as FindResult.Failed
+        assertEquals(FindError.TOO_NEW, r.error)
+        assertEquals(listOf(dayOf(server.now)), r.copies?.map { it.day })
         assertEquals(listOf("upload", "list", "download"), server.ops())
+        // A copy chosen by its day that cannot be opened: just the error.
+        assertEquals(failed(FindError.TOO_NEW), p.cloud.findBackup(code, dayOf(server.now)))
     }
 
     @Test
@@ -155,10 +161,31 @@ class CloudRestoreTest {
         // Stored under this code's id, but locked with another code's key.
         val envelope = CloudCrypto.seal(other, Backup.encode(p.backup.export(T0)))
         assertTrue(server.api().upload(CloudCrypto.deriveKeys(code), "some-phone", envelope) is CloudResult.Ok)
-        assertEquals(failed(FindError.CORRUPT), p.cloud.findBackup(code))
+        assertEquals(FindError.CORRUPT, p.cloud.findBackup(code).errorOf())
 
         // Unlocked, but not a backup.
-        assertEquals(failed(FindError.CORRUPT), p.cloud.findBackup(sealedUnderNewCode("""{"version":8}""")))
+        assertEquals(FindError.CORRUPT, p.cloud.findBackup(sealedUnderNewCode("""{"version":8}""")).errorOf())
+    }
+
+    @Test
+    fun findBackupNewestUnopenableGivesTheCopiesOlderOneStillRestores() = runBlocking {
+        val (a, code) = phoneA(listOf(0, 1))
+        val keys = CloudCrypto.deriveKeys(code)
+        // The newest copy, a day later, is damaged.
+        server.now = T0 + 2 * DAY
+        val damaged = CloudCrypto.seal(CloudCrypto.deriveKeys(CloudCrypto.newCode()), "not this code")
+        assertTrue(server.api().upload(keys, a.state().device!!, damaged) is CloudResult.Ok)
+        val days = listOf(2, 1, 0).map { dayOf(T0 + it * DAY) }
+
+        val b = phones.phone()
+        val r = b.cloud.findBackup(code) as FindResult.Failed
+        assertEquals(FindError.CORRUPT, r.error)
+        assertEquals(days, r.copies?.map { it.day })
+        // An older copy is found and opens.
+        assertEquals(2, b.found(code, days[1]).file.sessions.size)
+        // Other errors come without copies.
+        server.up = false
+        assertEquals(failed(FindError.UNREACHABLE), b.cloud.findBackup(code))
     }
 
     @Test
@@ -173,7 +200,7 @@ class CloudRestoreTest {
         val code = sealedUnderNewCode(versionNine(p))
         server.calls.clear()
 
-        assertEquals(failed(FindError.TOO_NEW), b.cloud.findBackup(code))
+        assertEquals(FindError.TOO_NEW, b.cloud.findBackup(code).errorOf())
         assertEquals(before, b.state())
         assertFalse(server.ops().contains("takeover"))
         assertFalse(server.ops().contains("upload"))

@@ -156,8 +156,11 @@ describe('restore from cloud', () => {
     const keys = await deriveKeys(code)
     const text = JSON.stringify({ ...(await exportBackup(db, T0)), version: 9 })
     expect((await uploadCopy(keys, 'phone-from-the-future', await seal(keys, text))).ok).toBe(true)
-    expect(await findBackup(code)).toEqual({ ok: false, error: 'TOO_NEW' })
+    // The copies come with the answer, so an older one can be chosen.
+    expect(await findBackup(code)).toEqual({ ok: false, error: 'TOO_NEW', copies: [{ day: '2026-10-26', savedAt: T0, size: expect.any(Number) }] })
     expect(server.ops()).toEqual(['upload', 'list', 'download'])
+    // A copy chosen by its day that cannot be opened: just the error.
+    expect(await findBackup(code, '2026-10-26')).toEqual({ ok: false, error: 'TOO_NEW' })
   })
 
   it('findBackup_wrongKeyEnvelope_corrupt', async () => {
@@ -169,13 +172,34 @@ describe('restore from cloud', () => {
     // Stored under this code's id, but locked with another code's key.
     const envelope = await seal(other, encodeBackup(await exportBackup(db, T0)))
     expect((await uploadCopy(await deriveKeys(code), 'some-phone', envelope)).ok).toBe(true)
-    expect(await findBackup(code)).toEqual({ ok: false, error: 'CORRUPT' })
+    expect(await findBackup(code)).toMatchObject({ ok: false, error: 'CORRUPT' })
 
     // Unlocked, but not a backup.
     const code2 = newCode()
     const keys2 = await deriveKeys(code2)
     expect((await uploadCopy(keys2, 'some-phone', await seal(keys2, '{"version":8}'))).ok).toBe(true)
-    expect(await findBackup(code2)).toEqual({ ok: false, error: 'CORRUPT' })
+    expect(await findBackup(code2)).toMatchObject({ ok: false, error: 'CORRUPT' })
+  })
+
+  it('findBackup_newestUnopenable_givesTheCopies_olderOneStillRestores', async () => {
+    const server = fakeServer()
+    const { code } = await phoneA(server, [0, 1])
+    const keys = await deriveKeys(code)
+    // The newest copy, a day later, is damaged.
+    server.now = T0 + 2 * DAY
+    const damaged = await seal(await deriveKeys(newCode()), 'not this code')
+    expect((await uploadCopy(keys, (await readCloudState(dbs[0]!.db)).device!, damaged)).ok).toBe(true)
+    const days = [2, 1, 0].map((d) => new Date(T0 + d * DAY).toISOString().slice(0, 10))
+
+    const r = await findBackup(code)
+    expect(r).toMatchObject({ ok: false, error: 'CORRUPT' })
+    expect(!r.ok && r.copies?.map((c) => c.day)).toEqual(days)
+    // An older copy is found and opens.
+    const older = await found(code, days[1])
+    expect(older.file.sessions).toHaveLength(2)
+    // Other errors come without copies.
+    server.up = false
+    expect(await findBackup(code)).toEqual({ ok: false, error: 'UNREACHABLE' })
   })
 
   it('cloudRestore_refused_keepsState', async () => {
@@ -192,7 +216,7 @@ describe('restore from cloud', () => {
     await uploadCopy(keys, 'phone-from-the-future', await seal(keys, JSON.stringify({ ...(await exportBackup(db, T0)), version: 9 })))
     server.calls.length = 0
 
-    expect(await findBackup(code)).toEqual({ ok: false, error: 'TOO_NEW' })
+    expect(await findBackup(code)).toMatchObject({ ok: false, error: 'TOO_NEW' })
     expect(await readCloudState(b)).toEqual(before)
     expect(server.ops()).not.toContain('takeover')
     expect(server.ops()).not.toContain('upload')

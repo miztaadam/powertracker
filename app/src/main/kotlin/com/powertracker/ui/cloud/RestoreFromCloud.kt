@@ -53,6 +53,7 @@ const val FIND_BACKUP = "Find backup"
 const val RESTORE = "Restore"
 const val CHOOSE_OLDER_COPY = "Choose an older copy"
 const val NO_BACKUP_FOUND = "No backup found for this code. Check it and try again."
+const val NEWEST_UNOPENABLE = "The newest copy can't be opened. Choose an older one."
 const val UPDATE_TO_RESTORE = "Update Grit to restore this backup."
 const val RESTORE_FAILED = "Couldn't restore the backup."
 const val BACKUP_RESTORED = "Backup restored."
@@ -76,7 +77,8 @@ fun summaryText(found: FoundBackup): String = "Backup from ${copyLabel(found.cop
 private sealed interface Step {
     data object Code : Step
     data class Summary(val found: FoundBackup) : Step
-    data class Copies(val found: FoundBackup) : Step
+    /** The copies to choose from, found with [code]. */
+    data class Copies(val code: String, val copies: List<CopyInfo>) : Step
     data class Question(val found: FoundBackup, val pending: PendingRestore) : Step
     /** The restore is running: no dialog until it ends. */
     data object Restoring : Step
@@ -115,7 +117,16 @@ fun RestoreFromCloud(cloud: CloudControls, backup: BackupService, onClose: (rest
     fun find(code: String, day: String? = null) = work {
         when (val result = cloud.service.findBackup(code, day)) {
             is FindResult.Found -> step = Step.Summary(result.backup)
-            is FindResult.Failed -> error = findErrorText(result.error)
+            is FindResult.Failed -> {
+                // The newest copy cannot be opened: the older ones are offered instead.
+                val older = result.copies.orEmpty().drop(1)
+                if ((result.error == FindError.CORRUPT || result.error == FindError.TOO_NEW) && older.isNotEmpty()) {
+                    step = Step.Copies(code, older)
+                    error = if (result.error == FindError.CORRUPT) NEWEST_UNOPENABLE else UPDATE_TO_RESTORE
+                } else {
+                    error = findErrorText(result.error)
+                }
+            }
         }
     }
 
@@ -172,15 +183,15 @@ fun RestoreFromCloud(cloud: CloudControls, backup: BackupService, onClose: (rest
                 }
             },
             confirmButton = { PrimaryButton(RESTORE, { offer(s.found) }, enabled = !busy, compact = true) },
-            dismissButton = if (s.found.copies.size > 1) ({ QuietButton(CHOOSE_OLDER_COPY, { step = Step.Copies(s.found) }) }) else null,
+            dismissButton = if (s.found.copies.size > 1) ({ QuietButton(CHOOSE_OLDER_COPY, { step = Step.Copies(s.found.code, s.found.copies) }) }) else null,
         )
         is Step.Copies -> AlertDialog(
             onDismissRequest = close,
             title = { Text(RESTORE_TITLE) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    for (copy in s.found.copies) {
-                        SecondaryButton(copyLabel(copy), { find(s.found.code, copy.day) }, Modifier.fillMaxWidth(), enabled = !busy)
+                    for (copy in s.copies) {
+                        SecondaryButton(copyLabel(copy), { find(s.code, copy.day) }, Modifier.fillMaxWidth(), enabled = !busy)
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }

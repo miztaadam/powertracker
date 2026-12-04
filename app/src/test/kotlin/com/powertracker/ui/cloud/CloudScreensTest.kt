@@ -799,6 +799,34 @@ class CloudScreensTest {
         assertEquals(emptyList<Boolean>(), closed)
     }
 
+    /** The newest copy does not open: the older copies are offered in its place, and one of them restores. */
+    @Test
+    fun restoreDialogNewestUnopenableOffersTheOlderCopies() {
+        val theirs = phones.phone()
+        val older = now - 2 * CloudPhones.DAY
+        val newest = now - 30 * CloudPhones.MINUTE
+        val code = runBlocking {
+            theirs.addSession("2026-11-09")
+            server.now = older
+            assertEquals(UploadOutcome.UPLOADED, theirs.cloud.maybeUpload(true, older))
+            val code = theirs.state().code!!
+            // Today's copy is damaged: it does not open with this code.
+            server.now = newest
+            val damaged = CloudCrypto.seal(CloudCrypto.deriveKeys(CloudCrypto.newCode()), "not this code")
+            assertTrue(server.api().upload(CloudCrypto.deriveKeys(code), theirs.state().device!!, damaged) is com.powertracker.data.cloud.CloudResult.Ok)
+            code
+        }
+        server.now = now
+        restoreDialog()
+        find(RecoveryCode.display(code))
+        awaitShown(NEWEST_UNOPENABLE)
+        // Only the older copy is offered; chosen, its summary.
+        assertTrue(shown(label(older)))
+        assertFalse(shown(label(newest)))
+        click(label(older))
+        awaitShown("Backup from ${label(older)} · 1 workout")
+    }
+
     @Test
     fun restoreDialogRestoreThenAdopts() {
         val theirs = phones.phone()
