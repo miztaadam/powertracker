@@ -5,7 +5,7 @@ import { ensureCode, readCloudState, writeCloudState } from '../../cloud/state'
 import { maybeUpload } from '../../cloud/uploader'
 import type { GritDb } from '../../db/db'
 import { cloudOn, fakeCloudServer, settleUploads, uploadAs } from '../../test/cloudServer'
-import { TODAY, startSession, todayFixture } from '../../test/todayFixture'
+import { TODAY, addDays, startSession, todayFixture } from '../../test/todayFixture'
 import { CloudLaunch } from './CloudLaunch'
 import { TAKEN_OVER_LEAD } from './CodeDialog'
 
@@ -64,6 +64,35 @@ describe('the cloud backup at launch', () => {
     render(<CloudLaunch db={db} onSettled={() => {}} />)
     expect(await screen.findByText(TAKEN_OVER_LEAD)).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Your cloud backup is on' })).toBeInTheDocument()
+  })
+
+  it('cloudLaunch_pageHiddenUpload_onlyItAsksForKeepalive', async () => {
+    const server = fakeCloudServer(NOW)
+    const keepalive: boolean[] = []
+    const serve = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      keepalive.push(init.keepalive === true)
+      return serve(url, init)
+    })
+    await ensureCode(db)
+    await writeCloudState(db, { screenSeen: true, codeSaved: true })
+    await startSession(db, TODAY)
+    render(<CloudLaunch db={db} onSettled={() => {}} />)
+    // The launch's upload: an ordinary request.
+    await waitFor(() => expect(server.ops()).toEqual(['upload']))
+    await settleUploads(db)
+    // The page is hidden: its upload may outlive the page. (A changed log, and no attempt this hour, so it goes.)
+    await startSession(db, addDays(TODAY, -1))
+    await writeCloudState(db, { lastAttemptAt: null })
+    try {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(server.ops()).toEqual(['upload', 'upload']))
+      await settleUploads(db)
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState
+    }
+    expect(keepalive).toEqual([false, true])
   })
 
   it('cloudLaunch_unreadableState_settlesWithNoDialog', async () => {

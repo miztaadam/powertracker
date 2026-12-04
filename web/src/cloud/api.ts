@@ -12,6 +12,8 @@ export type CopyInfo = { day: string; savedAt: number; size: number }
 
 const TIMEOUT_MS = 20_000
 const API_VERSION = '1'
+/** Browsers refuse a `keepalive` request whose body is over about 64 KB: under this, an upload may ask for it. */
+const KEEPALIVE_MAX_BYTES = 60_000
 
 const STATUS_ERRORS: Record<number, CloudError> = {
   404: 'NOT_FOUND',
@@ -38,6 +40,7 @@ async function request<T>(
   extra: Record<string, string>,
   body: Uint8Array<ArrayBuffer> | undefined,
   read: (response: Response) => Promise<T | null>,
+  keepalive = false,
 ): Promise<CloudResult<T>> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
@@ -47,6 +50,7 @@ async function request<T>(
       headers: { 'X-Grit-Api': API_VERSION, 'X-Grit-Id': keys.backupId, 'X-Grit-Key': keys.writeKey, ...extra },
       body,
       signal: controller.signal,
+      ...(keepalive ? { keepalive: true } : {}),
     })
     if (response.status !== 200) return fail(await errorOf(response))
     const value = await read(response)
@@ -90,12 +94,29 @@ function copyOf(v: unknown): CopyInfo | null {
 /** A `{}` answer (takeover, delete). */
 const emptyAnswer = async (response: Response): Promise<true | null> => (isObject(await jsonOf(response)) ? true : null)
 
-export async function uploadCopy(keys: CloudKeys, deviceId: string, envelope: Uint8Array): Promise<CloudResult<{ savedAt: number }>> {
+/**
+ * `keepalive`: the page is being hidden, so the request may have to outlive it. It is asked for only when the body is
+ * under 60,000 bytes; a bigger one goes as an ordinary request, which the browser may cut off with the page.
+ */
+export async function uploadCopy(
+  keys: CloudKeys,
+  deviceId: string,
+  envelope: Uint8Array,
+  opts: { keepalive?: boolean } = {},
+): Promise<CloudResult<{ savedAt: number }>> {
   const body = Uint8Array.from(envelope)
-  return request('upload', keys, { 'X-Grit-Device': deviceId, 'Content-Type': 'application/octet-stream' }, body, async (response) => {
-    const json = await jsonOf(response)
-    return isObject(json) && isCount(json.savedAt) ? { savedAt: json.savedAt } : null
-  })
+  const keepalive = opts.keepalive === true && body.byteLength < KEEPALIVE_MAX_BYTES
+  return request(
+    'upload',
+    keys,
+    { 'X-Grit-Device': deviceId, 'Content-Type': 'application/octet-stream' },
+    body,
+    async (response) => {
+      const json = await jsonOf(response)
+      return isObject(json) && isCount(json.savedAt) ? { savedAt: json.savedAt } : null
+    },
+    keepalive,
+  )
 }
 
 /** The copies, newest first. */

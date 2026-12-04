@@ -18,7 +18,13 @@ const running = new WeakMap<GritDb, { promise: Promise<UploadOutcome>; force: bo
 /** A forced run waiting for an unforced one to finish, for each database: forced callers meanwhile share it. */
 const forcedNext = new WeakMap<GritDb, Promise<UploadOutcome>>()
 
-export function maybeUpload(db: GritDb, opts: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
+/**
+ * `pageHidden`: asked for as the page is hidden, so the upload asks for a request that may outlive the page (when the
+ * log is small enough; see `uploadCopy`).
+ */
+export type UploadOptions = { force: boolean; nowMs: number; pageHidden?: boolean }
+
+export function maybeUpload(db: GritDb, opts: UploadOptions): Promise<UploadOutcome> {
   const current = running.get(db)
   if (current == null) return start(db, opts)
   if (!opts.force || current.force) return current.promise
@@ -33,7 +39,7 @@ export function maybeUpload(db: GritDb, opts: { force: boolean; nowMs: number })
   return next
 }
 
-function start(db: GritDb, opts: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
+function start(db: GritDb, opts: UploadOptions): Promise<UploadOutcome> {
   const promise = upload(db, opts)
     .catch((): UploadOutcome => 'failed')
     .finally(() => running.delete(db))
@@ -46,7 +52,7 @@ export function uploadInFlight(db: GritDb): Promise<UploadOutcome> | null {
   return forcedNext.get(db) ?? running.get(db)?.promise ?? null
 }
 
-async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
+async function upload(db: GritDb, { force, nowMs, pageHidden = false }: UploadOptions): Promise<UploadOutcome> {
   if (cloudDisabled()) return 'disabled'
   if (!(await readCloudState(db)).on) return 'off'
   const state = await ensureCode(db)
@@ -89,7 +95,7 @@ async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: num
   if (!grit.cloudUploadNow(force, state.lastAttemptAt, nowMs)) return 'throttled'
 
   await writeCloudState(db, { lastAttemptAt: nowMs })
-  const answer = await uploadCopy(keys, device, await seal(keys, encodeBackup(file)))
+  const answer = await uploadCopy(keys, device, await seal(keys, encodeBackup(file)), { keepalive: pageHidden })
   if (answer.ok) {
     await writeCloudState(db, { lastHash: hash, lastSuccessAt: answer.value.savedAt, pendingSince: null, updateNeeded: false })
     return 'uploaded'

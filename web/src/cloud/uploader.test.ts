@@ -116,6 +116,24 @@ describe('cloud uploader', () => {
     expect(await maybeUpload(db, { force: true, nowMs: T0 + days180 + 2 })).toBe('unchanged')
   })
 
+  it('cloudUpload_pageHidden_asksForKeepalive', async () => {
+    const server = fakeServer()
+    const keepalive: boolean[] = []
+    const serve = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      keepalive.push(init.keepalive === true)
+      return serve(url, init)
+    })
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: true, nowMs: T0, pageHidden: true })).toBe('uploaded')
+    await addSession(db, '2026-12-02')
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + MINUTE })).toBe('uploaded')
+    expect(server.uploads()).toHaveLength(2)
+    // A small log goes with keepalive only when the page is being hidden.
+    expect(keepalive).toEqual([true, false])
+  })
+
   it('cloudUpload_throttledWithinTheHour_unlessForced', async () => {
     const server = fakeServer()
     const db = await openDb()

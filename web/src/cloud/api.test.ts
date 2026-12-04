@@ -153,6 +153,28 @@ describe('cloud api', () => {
     expect(await downloadCopy(keys, null)).toEqual({ ok: true, value: ENVELOPE })
   })
 
+  it('api_upload_keepaliveOnlyWhenAskedAndUnder60000Bytes', async () => {
+    const calls = stubFetch(() => json(200, { savedAt: 5 }))
+    const ofSize = (size: number) => {
+      const envelope = new Uint8Array(size)
+      envelope.set([0x47, 0x52, 0x54, 0x31])
+      return envelope
+    }
+    // Asked for (the page is being hidden), and small enough for a request that outlives the page.
+    await uploadCopy(keys, DEVICE, ofSize(59_999), { keepalive: true })
+    // Browsers refuse a keepalive body over about 64 KB: from 60,000 bytes it goes as an ordinary request.
+    await uploadCopy(keys, DEVICE, ofSize(60_000), { keepalive: true })
+    await uploadCopy(keys, DEVICE, ofSize(200_000), { keepalive: true })
+    // Not asked for: never.
+    await uploadCopy(keys, DEVICE, ofSize(100))
+    expect(calls.map((c) => c.init.keepalive === true)).toEqual([true, false, false, false])
+    expect(calls.map((c) => (c.init.body as Uint8Array).byteLength)).toEqual([59_999, 60_000, 200_000, 100])
+    // The other operations never ask for it.
+    const others = stubFetch(({ url }) => OPS.find((o) => url === `/api/backup/${o.name}`)!.ok())
+    for (const op of OPS.filter((o) => o.name !== 'upload')) await op.run()
+    expect(others.map((c) => c.init.keepalive === true)).toEqual([false, false, false, false])
+  })
+
   it('api_htmlAnswer_isUnreachable', async () => {
     // The vite preview server answers an unknown path with index.html and 200.
     const html = '<!doctype html><html><head><title>Grit</title></head><body></body></html>'

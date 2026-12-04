@@ -42,7 +42,8 @@ export function CloudLaunch({ db, onSettled }: { db: GritDb; onSettled: () => vo
   useEffect(() => {
     void maybeUpload(db, { force: false, nowMs: Date.now() })
     const onHidden = () => {
-      if (document.visibilityState === 'hidden') void maybeUpload(db, { force: false, nowMs: Date.now() })
+      // The page may go away with its upload under way: this one asks for a request that outlives it.
+      if (document.visibilityState === 'hidden') void maybeUpload(db, { force: false, nowMs: Date.now(), pageHidden: true })
     }
     document.addEventListener('visibilitychange', onHidden)
     return () => document.removeEventListener('visibilitychange', onHidden)
