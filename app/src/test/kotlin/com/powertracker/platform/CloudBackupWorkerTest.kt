@@ -43,6 +43,12 @@ class CloudBackupWorkerTest {
     }
 
     @Test
+    fun tooLargeDoesNotRetry() = runBlocking {
+        // The log will not shrink by trying again: done with, and the 7-day card says so in time.
+        assertEquals(ListenableWorker.Result.success(), worker(UploadOutcome.TOO_LARGE, force = true).doWork())
+    }
+
+    @Test
     fun successOutcomeSucceeds() = runBlocking {
         // Every other outcome is done with: nothing to upload, or a state the Settings line and cards show.
         for (outcome in UploadOutcome.entries - UploadOutcome.FAILED) {

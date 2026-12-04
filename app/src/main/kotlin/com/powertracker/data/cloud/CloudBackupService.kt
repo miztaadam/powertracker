@@ -18,7 +18,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-enum class UploadOutcome { DISABLED, OFF, EMPTY, UNCHANGED, THROTTLED, UPLOADED, FAILED, TAKEN_OVER, UPDATE_NEEDED }
+/** [TOO_LARGE]: the server refused the log as over its size limit, which trying again will not change. */
+enum class UploadOutcome { DISABLED, OFF, EMPTY, UNCHANGED, THROTTLED, UPLOADED, FAILED, TOO_LARGE, TAKEN_OVER, UPDATE_NEEDED }
 
 enum class FindError { NO_BACKUP, UNREACHABLE, UPDATE_GRIT, TOO_NEW, CORRUPT }
 
@@ -164,6 +165,7 @@ class CloudBackupService(
                     store.update { it.copy(updateNeeded = true) }
                     UploadOutcome.UPDATE_NEEDED
                 }
+                CloudError.TOO_LARGE -> UploadOutcome.TOO_LARGE
                 else -> UploadOutcome.FAILED
             }
         }

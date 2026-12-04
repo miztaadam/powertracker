@@ -143,6 +143,11 @@ class CloudBackupServiceTest {
         state = p.state()
         assertEquals(T0, state.pendingSince)
         assertFalse(state.updateNeeded)
+
+        // Too large: an outcome of its own (trying again will not change it), still pending, so the 7-day card comes.
+        server.answer = { FakeBackupServer.Answer(413, "application/json", """{"error":"TOO_LARGE"}""".toByteArray()) }
+        assertEquals(UploadOutcome.TOO_LARGE, p.cloud.maybeUpload(true, T0 + 15 * MINUTE))
+        assertEquals(T0, p.state().pendingSince)
     }
 
     @Test

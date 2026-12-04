@@ -61,8 +61,11 @@ class WorkManagerCloudScheduler(context: Context) : CloudScheduler {
 }
 
 /**
- * One cloud backup run ([com.powertracker.data.cloud.CloudBackupService.maybeUpload]). Only a failure to reach the
- * server is tried again, later; every other outcome is done with, kept in the state for the Settings line and cards.
+ * One cloud backup run ([com.powertracker.data.cloud.CloudBackupService.maybeUpload]). Only [UploadOutcome.FAILED] is
+ * tried again, later: the server could not be reached (UNREACHABLE: no network, a timeout, or an answer that is not the
+ * API's), it asked to wait (RATE_LIMITED), or the run failed some other way (an upload answered NOT_FOUND, an error on
+ * the phone). [UploadOutcome.TOO_LARGE] is not: the log will not shrink by trying again. Every other outcome is done
+ * with. What is still to back up stays pending in the state, for the Settings line and the 7-day card.
  */
 class CloudBackupWorker(
     context: Context,
