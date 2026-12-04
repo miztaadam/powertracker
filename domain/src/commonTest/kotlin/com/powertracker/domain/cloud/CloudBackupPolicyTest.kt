@@ -13,6 +13,14 @@ class CloudBackupPolicyTest {
         assertTrue(CloudBackupPolicy.uploadNow(true, 1_000, 1_001))
     }
 
+    @Test fun refreshDue_moreThan180DaysSinceTheLastSave() {
+        val days180 = 180L * 86_400_000
+        assertFalse(CloudBackupPolicy.refreshDue(null, days180 * 3)) // never saved: the content decides
+        assertFalse(CloudBackupPolicy.refreshDue(1_000, 1_000 + days180))
+        assertTrue(CloudBackupPolicy.refreshDue(1_000, 1_000 + days180 + 1))
+        assertFalse(CloudBackupPolicy.refreshDue(1_000, 1_000))
+    }
+
     @Test fun failingCard_after7Days_onlyWhenOn() {
         assertFalse(CloudBackupPolicy.failingCardDue(true, null, 10L * 86_400_000))
         assertFalse(CloudBackupPolicy.failingCardDue(true, 0, 604_799_999))

@@ -189,6 +189,7 @@ export declare namespace GritDomain {
             recoveryCodeNormalize(input: string): Nullable<string>;
             recoveryCodeDisplay(code: string): string;
             cloudUploadNow(force: boolean, lastAttemptAtMs: Nullable<number>, nowMs: number): boolean;
+            cloudRefreshDue(lastSuccessAtMs: Nullable<number>, nowMs: number): boolean;
             cloudFailingCardDue(on: boolean, pendingSinceMs: Nullable<number>, nowMs: number): boolean;
             cloudSaveCodeCardDue(on: boolean, screenSeen: boolean, codeSaved: boolean): boolean;
             cloudLastSavedLine(daysAgo: Nullable<number>, time: string): string;

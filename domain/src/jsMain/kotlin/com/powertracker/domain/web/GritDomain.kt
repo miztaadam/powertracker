@@ -1025,6 +1025,9 @@ object GritDomain {
     fun cloudUploadNow(force: Boolean, lastAttemptAtMs: Double?, nowMs: Double): Boolean =
         com.powertracker.domain.cloud.CloudBackupPolicy.uploadNow(force, lastAttemptAtMs?.toLong(), nowMs.toLong())
 
+    fun cloudRefreshDue(lastSuccessAtMs: Double?, nowMs: Double): Boolean =
+        com.powertracker.domain.cloud.CloudBackupPolicy.refreshDue(lastSuccessAtMs?.toLong(), nowMs.toLong())
+
     fun cloudFailingCardDue(on: Boolean, pendingSinceMs: Double?, nowMs: Double): Boolean =
         com.powertracker.domain.cloud.CloudBackupPolicy.failingCardDue(on, pendingSinceMs?.toLong(), nowMs.toLong())
 

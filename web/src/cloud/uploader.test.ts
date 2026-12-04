@@ -92,6 +92,25 @@ describe('cloud uploader', () => {
     expect(state.lastAttemptAt).toBe(T0)
   })
 
+  it('cloudUpload_unchangedButLastSaveOver180DaysAgo_uploadsAnyway', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: false, nowMs: T0 })).toBe('uploaded')
+    const days180 = 180 * 24 * 60 * MINUTE
+    // 180 days on, the same log: nothing to send yet.
+    server.now = T0 + days180
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + days180 })).toBe('unchanged')
+    expect(server.uploads()).toHaveLength(1)
+    // Past 180 days: sent again, so the clean-up (730 days without an upload) never reaches a phone left idle.
+    server.now = T0 + days180 + 1
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + days180 + 1 })).toBe('uploaded')
+    expect(server.uploads()).toHaveLength(2)
+    expect((await readCloudState(db)).lastSuccessAt).toBe(T0 + days180 + 1)
+    // And then not again until the log changes or another 180 days pass.
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + days180 + 2 })).toBe('unchanged')
+  })
+
   it('cloudUpload_throttledWithinTheHour_unlessForced', async () => {
     const server = fakeServer()
     const db = await openDb()

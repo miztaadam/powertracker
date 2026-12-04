@@ -74,7 +74,9 @@ async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: num
 
   const file = await exportBackup(db, nowMs)
   const hash = await contentHash(encodeBackup({ ...file, exportedAt: 0 }))
-  if (hash === state.lastHash) {
+  // Unchanged, and saved within the last 180 days: nothing to send. A phone whose log never changes still sends it
+  // after that, so the server's clean-up (730 days without an upload) never deletes a backup that is in use.
+  if (hash === state.lastHash && !grit.cloudRefreshDue(state.lastSuccessAt, nowMs)) {
     await writeCloudState(db, { pendingSince: null })
     return 'unchanged'
   }

@@ -4,9 +4,18 @@ package com.powertracker.domain.cloud
 object CloudBackupPolicy {
     const val MIN_GAP_MS = 3_600_000L
     const val FAILING_AFTER_MS = 604_800_000L
+    /** 180 days. The server's clean-up deletes a backup with no upload for 730 days. */
+    const val REFRESH_AFTER_MS = 15_552_000_000L
 
     fun uploadNow(force: Boolean, lastAttemptAtMs: Long?, nowMs: Long): Boolean =
         force || lastAttemptAtMs == null || nowMs - lastAttemptAtMs >= MIN_GAP_MS
+
+    /**
+     * Whether to upload even when the log has not changed: the last save was more than 180 days ago, so a phone whose
+     * log stays the same keeps its backup well clear of the clean-up.
+     */
+    fun refreshDue(lastSuccessAtMs: Long?, nowMs: Long): Boolean =
+        lastSuccessAtMs != null && nowMs - lastSuccessAtMs > REFRESH_AFTER_MS
 
     fun failingCardDue(on: Boolean, pendingSinceMs: Long?, nowMs: Long): Boolean =
         on && pendingSinceMs != null && nowMs - pendingSinceMs >= FAILING_AFTER_MS

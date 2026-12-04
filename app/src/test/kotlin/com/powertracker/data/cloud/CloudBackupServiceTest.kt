@@ -51,6 +51,25 @@ class CloudBackupServiceTest {
     }
 
     @Test
+    fun cloudUploadUnchangedButLastSaveOver180DaysAgoUploadsAnyway() = runBlocking {
+        val p = phones.phone()
+        p.addSession("2026-12-01")
+        assertEquals(UploadOutcome.UPLOADED, p.cloud.maybeUpload(false, T0))
+        val days180 = 180L * 24 * 60 * MINUTE
+        // 180 days on, the same log: nothing to send yet.
+        server.now = T0 + days180
+        assertEquals(UploadOutcome.UNCHANGED, p.cloud.maybeUpload(false, T0 + days180))
+        assertEquals(1, server.uploads().size)
+        // Past 180 days: sent again, so the clean-up (730 days without an upload) never reaches a phone left idle.
+        server.now = T0 + days180 + 1
+        assertEquals(UploadOutcome.UPLOADED, p.cloud.maybeUpload(false, T0 + days180 + 1))
+        assertEquals(2, server.uploads().size)
+        assertEquals(T0 + days180 + 1, p.state().lastSuccessAt)
+        // And then not again until the log changes or another 180 days pass.
+        assertEquals(UploadOutcome.UNCHANGED, p.cloud.maybeUpload(true, T0 + days180 + 2))
+    }
+
+    @Test
     fun cloudUploadThrottledWithinTheHourUnlessForced() = runBlocking {
         val p = phones.phone()
         server.now = T0

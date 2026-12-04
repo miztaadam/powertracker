@@ -135,7 +135,9 @@ class CloudBackupService(
 
         val file = backup.export(nowMs)
         val hash = CloudCrypto.contentHash(Backup.encode(file.copy(exportedAt = 0)))
-        if (hash == state.lastHash) {
+        // Unchanged, and saved within the last 180 days: nothing to send. A phone whose log never changes still sends it
+        // after that, so the server's clean-up (730 days without an upload) never deletes a backup that is in use.
+        if (hash == state.lastHash && !CloudBackupPolicy.refreshDue(state.lastSuccessAt, nowMs)) {
             store.update { it.copy(pendingSince = null) }
             return UploadOutcome.UNCHANGED
         }
