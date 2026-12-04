@@ -203,3 +203,11 @@ Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/s
 - This cloud environment's network now also allows the branch's preview address, `grit-git-ccr-2f9842b5-owq43n-af-en.vercel.app`.
 - **No Firewall rule was added.** The project has no custom firewall configuration. The server's own limits (12 uploads an hour per backup, 50 new backups a day) stand in for it.
 - **Not confirmed:** the Hobby plan's Blob allowance (storage and operations each month) and what happens when it is used up. Neither the documentation search nor the API showed numbers. Billing is reported as not found for the team.
+
+**Server check on the branch preview (2026-12-04, commit `ff18301`):** with a throwaway code and a fake encrypted file, through the preview bypass key:
+- every answer matched the plan's Server API table: an unknown backup 404; upload 200; list 200; download 200 with the same bytes; a wrong key 404; no `X-Grit-Api` 426; takeover 200; then the old device's upload 409 and the new device's 200; a body that isn't an encrypted envelope 400; delete 200; then list 404;
+- every answer carried `Cache-Control: no-store`;
+- this proves the functions' imports and the real private Blob store calls work on Vercel.
+- **Not checked yet:** the daily clean-up's registration. Vercel registers cron jobs for production deployments only, so it is checked after release.
+- **Known limits:** two uploads for the same backup at the same moment can lose one manifest update, and on a busy day the 50-new-backup cap can let one or two extra through. The apps upload one at a time, so this is accepted.
+- A day counter, `preview/meta/new-ids-2026-12-04.json`, remains in the preview area. The clean-up removes such counters after 2 days.
