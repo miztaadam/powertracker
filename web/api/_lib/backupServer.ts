@@ -152,24 +152,44 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
     if (!looksLikeEnvelope(body)) return error(400, 'BAD_REQUEST')
   }
 
+  // Upload and takeover write the manifest only if it is still the version they read: one that changed in between (a
+  // takeover racing an upload, say) is read again and the operation redone once, so neither undoes the other.
   const keyHash = sha256Hex(key)
-  const stored = await store.getBytes(manifestPath(prefix, id))
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await apply(op, store, prefix, { id, keyHash, device, copyDay, body }, nowMs)
+    if (result !== RACED) return result
+  }
+  console.error(`backup ${op} failed: the manifest kept changing`)
+  return error(500, 'SERVER_ERROR')
+}
 
-  if (stored == null) {
+/** A conditional manifest write was refused: the manifest changed after it was read. */
+const RACED = Symbol('raced')
+type Raced = typeof RACED
+
+type Asked = { id: string; keyHash: string; device: string | null; copyDay: string | null; body: Uint8Array | null }
+
+async function apply(op: BackupOp, store: BlobStore, prefix: string, asked: Asked, nowMs: number): Promise<Response | Raced> {
+  const { id, keyHash, device, copyDay, body } = asked
+  const path = manifestPath(prefix, id)
+  const tagged = op === 'upload' || op === 'takeover'
+  const read = tagged ? await store.getTagged(path) : await store.getBytes(path).then((bytes) => (bytes == null ? null : { bytes, etag: null }))
+
+  if (read == null) {
     if (op !== 'upload' || body == null || device == null) return notFound()
     return createBackup(store, prefix, id, keyHash, device, body, nowMs)
   }
 
   // A manifest that cannot be read answers as an unknown id, and an upload does not recreate over it: it stays for
   // the clean-up.
-  const manifest = parseManifest(stored)
+  const manifest = parseManifest(read.bytes)
   if (manifest == null) return notFound()
   if (!sameKeyHash(manifest.keyHash, keyHash)) return notFound()
 
   switch (op) {
     case 'upload':
       if (body == null || device == null) return error(400, 'BAD_REQUEST')
-      return uploadCopy(store, prefix, id, manifest, device, body, nowMs)
+      return uploadCopy(store, prefix, id, manifest, read.etag, device, body, nowMs)
     case 'list':
       return answer(200, { copies: manifest.copies })
     case 'download': {
@@ -184,7 +204,7 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
     }
     case 'takeover':
       if (device == null) return error(400, 'BAD_REQUEST')
-      await store.putBytes(manifestPath(prefix, id), encode({ ...manifest, device } satisfies Manifest))
+      if (!(await store.putBytes(path, encode({ ...manifest, device } satisfies Manifest), read.etag))) return RACED
       return answer(200, {})
     case 'delete': {
       // Only the phone that uploads under the code deletes it: a phone it was taken from would wipe the live backup.
@@ -202,12 +222,22 @@ async function createBackup(store: BlobStore, prefix: string, id: string, keyHas
   const count = countOf(await store.getBytes(counterPath))
   if (count >= MAX_NEW_IDS_PER_DAY) return error(429, 'RATE_LIMITED')
   const manifest: Manifest = { v: 1, keyHash, device, copies: [], uploads: [] }
-  const response = await uploadCopy(store, prefix, id, manifest, device, body, nowMs)
+  const response = await uploadCopy(store, prefix, id, manifest, null, device, body, nowMs)
   await store.putBytes(counterPath, encode({ count: count + 1 }))
   return response
 }
 
-async function uploadCopy(store: BlobStore, prefix: string, id: string, manifest: Manifest, device: string, body: Uint8Array, nowMs: number) {
+/** `etag`: the tag `manifest` was read with, for the conditional write; null writes it whatever is there. */
+async function uploadCopy(
+  store: BlobStore,
+  prefix: string,
+  id: string,
+  manifest: Manifest,
+  etag: string | null,
+  device: string,
+  body: Uint8Array,
+  nowMs: number,
+): Promise<Response | Raced> {
   if (manifest.device !== device) return error(409, 'TAKEN_OVER')
   const uploads = manifest.uploads.filter((t) => t > nowMs - HOUR_MS && t <= nowMs)
   if (uploads.length >= MAX_UPLOADS_PER_HOUR) return error(429, 'RATE_LIMITED')
@@ -221,7 +251,8 @@ async function uploadCopy(store: BlobStore, prefix: string, id: string, manifest
 
   // The copy first, then the manifest that names it, so a manifest never points at a copy that was not written.
   await store.putBytes(copyPath(prefix, id, day), body)
-  await store.putBytes(manifestPath(prefix, id), encode({ ...manifest, copies: kept, uploads: [...uploads, nowMs] } satisfies Manifest))
+  const next = encode({ ...manifest, copies: kept, uploads: [...uploads, nowMs] } satisfies Manifest)
+  if (!(await store.putBytes(manifestPath(prefix, id), next, etag))) return RACED
   if (dropped.length > 0) await store.delete(dropped.map((c) => copyPath(prefix, id, c.day)))
   return answer(200, { savedAt: nowMs })
 }

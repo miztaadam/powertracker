@@ -110,6 +110,7 @@
   - `<prefix>b/<backupId>/manifest.json`, holding `{ v: 1, keyHash: <hex sha256 of writeKey>, device: string, copies: [{day, savedAt, size}], uploads: number[] }`. `uploads` lists the upload times in the last hour.
   - `<prefix>b/<backupId>/<day>.bin` for each copy.
 - Key hashes are compared in constant time.
+- Upload and takeover write the manifest only if it is still the version they read (Vercel Blob `head`'s etag, then a `put` with `ifMatch`). When it changed in between, the server reads it again and redoes the operation once, then answers `500 {"error":"SERVER_ERROR"}`. So a takeover is never undone by an upload that raced it. Not covered: the copy is written before the manifest, so an upload that loses that race may still have replaced that day's copy file.
 - Responses carry `Cache-Control: no-store`.
 - Nothing logs an id, a key or a body.
 

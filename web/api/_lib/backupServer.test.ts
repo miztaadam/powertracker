@@ -399,6 +399,86 @@ describe('handleBackup', () => {
     }
   })
 
+  it('race_takeoverBetweenAnUploadsReadAndWrite_takeoverWins_uploadAnswers409', async () => {
+    const store = memoryStore()
+    await upload(store, T0, envelope(1))
+    // The other phone's takeover lands just after the old phone's upload has read the manifest.
+    let race = true
+    const racing = {
+      ...store,
+      async getTagged(path: string) {
+        const read = await store.getTagged(path)
+        if (race && path.endsWith('manifest.json')) {
+          race = false
+          expect((await call(store, 'takeover', headers({ 'X-Grit-Device': OTHER }), T0 + 1)).status).toBe(200)
+        }
+        return read
+      },
+    }
+    const response = await handleBackup('upload', request(headers({ 'X-Grit-Device': PHONE }), envelope(2)), racing, T0 + 2, P)
+    expect(race).toBe(false)
+    // The manifest write lost the race: read again, the phone is no longer the current one.
+    expect(response.status).toBe(409)
+    expect(await response.text()).toBe('{"error":"TAKEN_OVER"}')
+    // The takeover stands: the new phone uploads, the old one is refused.
+    expect((await upload(store, T0 + 3, envelope(3))).status).toBe(409)
+    expect((await upload(store, T0 + 4, envelope(4), { 'X-Grit-Device': OTHER })).status).toBe(200)
+  })
+
+  it('race_uploadBetweenATakeoversReadAndWrite_bothStand', async () => {
+    const store = memoryStore()
+    await upload(store, T0, envelope(1))
+    let race = true
+    const racing = {
+      ...store,
+      async getTagged(path: string) {
+        const read = await store.getTagged(path)
+        if (race && path.endsWith('manifest.json')) {
+          race = false
+          expect((await upload(store, T0 + DAY, envelope(2))).status).toBe(200)
+        }
+        return read
+      },
+    }
+    const response = await handleBackup('takeover', request(headers({ 'X-Grit-Device': OTHER })), racing, T0 + DAY + 1, P)
+    expect(response.status).toBe(200)
+    // Read again before it was written: the copy the upload added is kept, and the takeover holds.
+    expect((await listCopies(store, T0 + DAY + 2)).body.copies.map((c) => c.day)).toEqual(['2026-12-05', '2026-12-04'])
+    expect((await upload(store, T0 + DAY + 3, envelope(3))).status).toBe(409)
+  })
+
+  it('race_lostTwice_500_SERVER_ERROR', async () => {
+    const store = memoryStore()
+    await upload(store, T0, envelope(1))
+    const before = await store.getBytes(`${P}b/${ID}/manifest.json`)
+    // Every conditional manifest write is refused, as when the manifest keeps changing under it.
+    const losing = { ...store, putBytes: async (path: string, bytes: Uint8Array, ifMatch?: string | null) => (ifMatch == null ? store.putBytes(path, bytes) : false) }
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      for (const [op, device] of [['upload', PHONE], ['takeover', OTHER]] as const) {
+        const response = await handleBackup(op, request(headers({ 'X-Grit-Device': device }), op === 'upload' ? envelope(2) : undefined), losing, T0 + 1, P)
+        expect(response.status, op).toBe(500)
+        expect(await response.text()).toBe('{"error":"SERVER_ERROR"}')
+      }
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await store.getBytes(`${P}b/${ID}/manifest.json`)).toEqual(before)
+  })
+
+  it('memoryStore_conditionalWrite', async () => {
+    const store = memoryStore()
+    expect(await store.getTagged('a')).toBeNull()
+    expect(await store.putBytes('a', new Uint8Array([1]))).toBe(true)
+    const first = (await store.getTagged('a'))!
+    expect(first.bytes).toEqual(new Uint8Array([1]))
+    expect(await store.putBytes('a', new Uint8Array([2]), first.etag)).toBe(true)
+    // The tag it was read with is stale now.
+    expect(await store.putBytes('a', new Uint8Array([3]), first.etag)).toBe(false)
+    expect(await store.getBytes('a')).toEqual(new Uint8Array([2]))
+    expect((await store.getTagged('a'))!.etag).not.toBe(first.etag)
+  })
+
   it('newIds_unreadableCounter_countsAsZero', async () => {
     const counterPath = `${P}meta/new-ids-2026-12-04.json`
     const bad = ['{not json', 'null', '{}', '{"count":"7"}', '{"count":-3}', '[]']
