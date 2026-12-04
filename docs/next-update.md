@@ -210,7 +210,7 @@ Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/s
 - this proves the functions' imports and the real private Blob store calls work on Vercel.
 - **Not checked yet:** the daily clean-up's registration. Vercel registers cron jobs for production deployments only, so it is checked after release.
 - **Known limits (as of this check; see the final review below):** two uploads for the same backup at the same moment could lose one manifest update, and on a busy day the 50-new-backup cap can let one or two extra through.
-- A day counter, `preview/meta/new-ids-2026-12-04.json`, remains in the preview area. The clean-up removes such counters after 2 days.
+- A day counter, `preview/meta/new-ids-2026-12-04.json`, remains in the preview area. The clean-up runs on production only (`prod/`), so preview counters stay; they are a few bytes each.
 
 **What the lifter gets (both apps; backup file format unchanged at version 8):**
 - **Cloud backup with a recovery code.** Each phone makes a recovery code (`GRIT-` and five groups of five letters and digits) and backs its log up automatically, encrypted on the phone with that code, to Grit's own server on the `grit` Vercel project. No accounts, no email. The server stores only encrypted bytes it cannot read; up to 10 copies are kept, one per day.
