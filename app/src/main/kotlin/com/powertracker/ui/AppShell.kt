@@ -46,6 +46,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.powertracker.platform.CloudScheduler
+import com.powertracker.ui.cloud.CloudControls
+import com.powertracker.ui.cloud.CloudLaunch
+import com.powertracker.ui.cloud.CodeScreen
+import com.powertracker.ui.cloud.RestoreFromCloud
 import com.powertracker.ui.guide.GuideExit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -105,10 +110,19 @@ object Routes {
 /**
  * [guideOnFirstLaunch] turns on the guide's first-launch gate (1.16). Off unless asked for: MainActivity asks; every
  * test that draws the shell keeps it off, as its empty database is exactly a new user who has not seen the guide.
+ * [cloudScheduler] is asked for a cloud backup run when a session is finished; only MainActivity gives a real one.
+ * [cloudOnFirstLaunch] turns on the cloud backup's code screen at launch (1.31), as [guideOnFirstLaunch] does the guide.
  */
 @Composable
-fun AppShell(container: AppContainer, guideOnFirstLaunch: Boolean = false) =
-    AppShell(container.training, container.advice, container.settings, container.backup, guideOnFirstLaunch)
+fun AppShell(
+    container: AppContainer,
+    guideOnFirstLaunch: Boolean = false,
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
+    cloudOnFirstLaunch: Boolean = false,
+) {
+    val cloud = container.cloudControls
+    AppShell(container.training, container.advice, container.settings, container.backup, guideOnFirstLaunch, cloudScheduler, cloudOnFirstLaunch, cloud)
+}
 
 /** The tabs and the screens behind them, over the app's repositories. */
 @Composable
@@ -118,6 +132,11 @@ fun AppShell(
     settings: SettingsRepository,
     backup: BackupService,
     guideOnFirstLaunch: Boolean = false,
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
+    /** 1.31: with [cloud], the code screen shows at launch while it has not been seen. Off by default, as every test has it. */
+    cloudOnFirstLaunch: Boolean = false,
+    /** 1.31: the cloud backup, for Today's cards and Settings' section. Without it neither does anything. */
+    cloud: CloudControls? = null,
 ) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -130,8 +149,25 @@ fun AppShell(
     var gate by rememberSaveable { mutableStateOf(if (guideOnFirstLaunch) Gate.DECIDING else Gate.SHUT) }
     // The guide on screen is the first launch's (picks the side, writes "seen" on any exit), not a replay.
     var firstLaunchGuide by rememberSaveable { mutableStateOf(false) }
+
+    // 1.31: the cloud backup's code screen comes after the lock (this shell is drawn only once it is open) and before
+    // the guide's decision, so someone restoring is not walked through the guide first. It shows while the screen has
+    // not been seen: at the first launch, and at the launch after another phone took the code over. Never mid-use: a
+    // takeover found by an upload waits for the next launch. A state that cannot be read lets the launch go on.
+    // "Launch" is a process (CloudLaunch): a rotation keeps the step it is on (saved), and never starts it again; a
+    // process Android killed and restarted decides afresh, whatever its saved state says.
+    var cloudGate by rememberSaveable { mutableStateOf(CloudGate.DONE) }
+    remember { if (cloudOnFirstLaunch && cloud != null && CloudLaunch.claim()) cloudGate = CloudGate.DECIDING }
     LaunchedEffect(Unit) {
-        if (gate != Gate.DECIDING) return@LaunchedEffect
+        if (cloudGate != CloudGate.DECIDING || cloud == null) return@LaunchedEffect
+        val show = runCatching { cloud.ensureCode().let { it.on && !it.screenSeen } }.getOrDefault(false)
+        cloudGate = if (show) CloudGate.CODE else CloudGate.DONE
+    }
+    val cloudState by (cloud?.state ?: CloudControls.NONE).collectAsState(initial = null)
+    val cloudSettled = cloudGate == CloudGate.DONE
+
+    LaunchedEffect(cloudSettled) {
+        if (gate != Gate.DECIDING || !cloudSettled) return@LaunchedEffect
         val open = !settings.guideSeen.first() && training.isNewUser()
         // Navigation is the main thread's, once the host has its graph (its first entry, Today, is there).
         withContext(Dispatchers.Main.immediate) {
@@ -208,6 +244,9 @@ fun AppShell(
                     restTimer = rest.restTimer,
                     onOpenPlan = ::goalsChanged,
                     onOpenExercise = { nav.navigate(Routes.exerciseHistory(it)) },
+                    cloudScheduler = cloudScheduler,
+                    cloud = cloud,
+                    backup = backup,
                 )
             }
             composable(Tab.COACH.route) { CoachScreen(training, advice, settings, onOpenPlan = ::goalsChanged, onCheckIn = ::checkIn) }
@@ -227,7 +266,7 @@ fun AppShell(
                 val todayEntry = remember(entry) { nav.getBackStackEntry(Tab.TODAY.route) }
                 ExercisesScreen(
                     training, settings,
-                    todayViewModel = rememberTodayViewModel(training, advice, settings, owner = todayEntry),
+                    todayViewModel = rememberTodayViewModel(training, advice, settings, owner = todayEntry, cloudScheduler = cloudScheduler),
                     onOpenPlan = { openTab(Tab.PLAN) },
                     onOpenToday = { openTab(Tab.TODAY) },
                 )
@@ -297,7 +336,7 @@ fun AppShell(
                 WorkoutHistoryScreen(training, onBack = { nav.popBackStack() })
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(settings, backup, onBack = { nav.popBackStack() }, onOpenGuide = { nav.navigate(Routes.GUIDE) { launchSingleTop = true } }, advice = advice)
+                SettingsScreen(settings, backup, onBack = { nav.popBackStack() }, onOpenGuide = { nav.navigate(Routes.GUIDE) { launchSingleTop = true } }, advice = advice, cloud = cloud)
             }
             composable(Routes.GUIDE) {
                 val side = mode ?: TrainingMode.POWERLIFTING
@@ -321,10 +360,34 @@ fun AppShell(
         }
     }
     }
+
+    if (cloud != null) {
+        when (cloudGate) {
+            CloudGate.CODE -> cloudState?.code?.let { code ->
+                fun leave(next: CloudGate, mark: suspend () -> Unit) {
+                    cloudGate = next
+                    scope.launch { runCatching { mark() } }
+                }
+                CodeScreen(
+                    code, cloudState?.takenOver ?: false,
+                    onSaved = { leave(CloudGate.DONE, cloud::markSaved) },
+                    // System Back, or a tap outside: skipped. Backups still run, and Today asks for the code to be saved.
+                    onDismiss = { leave(CloudGate.DONE, cloud::markScreenSeen) },
+                    onRestore = { leave(CloudGate.RESTORE, cloud::markScreenSeen) },
+                )
+            }
+            // However the restore ends, the guide's gate decides next: after a restore there is a log, so no guide.
+            CloudGate.RESTORE -> RestoreFromCloud(cloud, backup, onClose = { cloudGate = CloudGate.DONE })
+            CloudGate.DECIDING, CloudGate.DONE -> Unit
+        }
+    }
 }
 
 /** The first-launch gate: deciding whether the guide opens, or shut. */
 private enum class Gate { DECIDING, SHUT }
+
+/** The cloud backup's step at launch (1.31): deciding, its code screen, a restore from it, or done. */
+private enum class CloudGate { DECIDING, CODE, RESTORE, DONE }
 
 /** The five-tab bottom bar. The current tab gets the accent indicator; everything else stays quiet. */
 @Composable

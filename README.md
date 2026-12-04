@@ -2,7 +2,8 @@
 
 A private, offline powerlifting logbook for Android with a rules-based coach. It reads your
 progression and tells you what to lift next, when a lift has stalled (and which accessories to
-add), and when to deload. Nothing leaves the phone: the app has no internet permission.
+add), and when to deload. Only backups leave the phone: since 1.31 the log is backed up automatically,
+encrypted on the phone with a recovery code, to Grit's own server, and nothing else is sent anywhere.
 
 The app is called **Grit**. The repository, the Gradle modules and the package / application id
 (`com.powertracker`) keep the original name, Powertracker; renaming them would orphan installed data.
@@ -120,17 +121,17 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
       replaces everything on that phone: restore the other phone's file and check the data matches.
 - [ ] **9. Back closes what is open.** On Exercises, open a form guide and go Back (button or edge swipe): the guide
       closes and you are still on Exercises.
-- [ ] **10. This release's own changes.** 1.30, both apps:
-      - **Chart point inspection (both apps):** on Progress, tap or drag your finger across the e1RM chart (and the
-        Bodyweight chart if you have entries): a crosshair and highlighted dot follow your finger while the legend
-        updates to that week's exact numbers and date; releasing a drag (or tapping the same spot again) returns to
-        latest, and vertical page scrolling still feels normal.
-      - **Drag-to-dismiss sheets (web):** open a Form guide (ⓘ), RPE guide, or Injury swap sheet, and swipe straight
-        down from near the top: it tracks your finger 1:1 and closes past the threshold (a short tug snaps back, and
-        scrolling inside a long guide still scrolls normally).
-      - **Settings at large text (Android):** on Plan, Settings, confirm all 7 weekday chips, Rest alert options, and
-        Backup buttons stay whole even at large system font sizes, and tapping Guide gives press feedback.
-      - **Backup format unchanged (version 8):** no migration needed.
+- [ ] **10. This release's own changes.** 1.31, both apps: **cloud backup with a recovery code.** Your log now
+      backs itself up, encrypted on the phone with a code only you have. Do this once, on each real app (the iPhone
+      app from the Home Screen and the Android app), and **never restore a cloud backup into either of them**:
+      - At the first launch after the update, "Your cloud backup is on" shows your code. Tap **Save code…** and keep
+        it outside Grit (a password manager, Notes, a message to yourself), then **I've saved it**. Without the code a
+        new phone can't read the backup, and nobody can recover it.
+      - Finish a workout, then Plan, Settings: under "Cloud backup" it says "Last saved today," and the time.
+      - The restore itself is checked only on throwaway copies (a Safari tab on the iPhone, then a Chrome Incognito
+        tab on the Android phone, never a normal Chrome tab or Grit installed from Chrome): the steps are "Cloud
+        backup, a throwaway copy" in [`docs/manual-checks.md`](docs/manual-checks.md).
+      - **Backup file format unchanged (version 8):** Export backup and Restore backup work as before.
       **And 1.29, both apps, either side, if you have not checked it yet:** working around an injury. Plan, Settings,
       **Injuries**: tap a body part (say Shoulder). On Plan, each exercise that loads it now has "LOADS YOUR
       SHOULDER" over its name; open the ⋮ menu of an accessory that has it and tap **Swap to work around it**: pick
@@ -139,7 +140,7 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
       there is a card "Working around your shoulder" naming what in your plan loads it; tap **Healed**: the marks go
       and the coach raises weights again.
 
-The full list, feature by feature (217 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a
+The full list, feature by feature (221 checks), is in [`docs/manual-checks.md`](docs/manual-checks.md). Use it when a
 release touched a feature and you want that feature's own checks.
 
 ## Where things are

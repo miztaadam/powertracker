@@ -185,6 +185,15 @@ export declare namespace GritDomain {
             singleSidedSummary(split: JsSplitSides, unit?: string): string;
             sideBalances(history: JsHistory): Array<JsSideBalanceRow>;
             sessionRecap(historyBeforeToday: JsHistory, todaysSets: Array<JsSet>, today: string, mode: string): JsSessionRecap;
+            recoveryCodeFromRandom(bytes: Int8Array): string;
+            recoveryCodeNormalize(input: string): Nullable<string>;
+            recoveryCodeDisplay(code: string): string;
+            cloudUploadNow(force: boolean, lastAttemptAtMs: Nullable<number>, nowMs: number): boolean;
+            cloudRefreshDue(lastSuccessAtMs: Nullable<number>, nowMs: number): boolean;
+            cloudFailingCardDue(on: boolean, pendingSinceMs: Nullable<number>, nowMs: number): boolean;
+            cloudSaveCodeCardDue(on: boolean, screenSeen: boolean, codeSaved: boolean): boolean;
+            cloudLastSavedLine(daysAgo: Nullable<number>, time: string): string;
+            cloudWorkoutsText(n: number): string;
             private constructor();
         }
     }

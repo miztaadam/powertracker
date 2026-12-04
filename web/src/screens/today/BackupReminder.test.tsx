@@ -2,6 +2,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markBackedUp } from '../../backup/backup'
+import { writeCloudState } from '../../cloud/state'
+import { cloudOn } from '../../test/cloudServer'
 import type { GritDb } from '../../db/db'
 import { TODAY, addDays, startSession, todayFixture } from '../../test/todayFixture'
 import { TodayScreen } from './TodayScreen'
@@ -89,6 +91,20 @@ describe('Today backup reminder', () => {
     expect(reminder()).toBeNull()
     cleanup()
     render(<TodayScreen db={db} today={() => addDays(TODAY, 1)} onOpenCoach={() => {}} onOpenSettings={() => {}} />)
+    expect(await screen.findByRole('heading', { name: 'Back up your log' })).toBeInTheDocument()
+  })
+
+  it('backupReminder_onlyWhenCloudOff', async () => {
+    // Due by the file backup's rule (never exported, a log two months old), but the cloud backup is on (1.31).
+    cloudOn()
+    show()
+    await settled()
+    expect(reminder()).toBeNull()
+    cleanup()
+
+    // "Back up automatically" off: the reminder is back.
+    await writeCloudState(db, { on: false })
+    show()
     expect(await screen.findByRole('heading', { name: 'Back up your log' })).toBeInTheDocument()
   })
 

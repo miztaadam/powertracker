@@ -1,5 +1,6 @@
 import { liveQuery } from 'dexie'
 import { useCallback, useEffect, useState } from 'react'
+import { cloudDisabled, readCloudState } from '../cloud/state'
 import { getSettings, type GritDb } from '../db/db'
 import { daysBetween } from './isoDate'
 import { useStorageProtected } from './useStorageProtected'
@@ -44,11 +45,17 @@ export function backupReminder({ lastBackupAt, firstSessionDate, storageProtecte
   return { due: firstSessionDate != null && daysBetween(firstSessionDate, today) >= limit, daysSinceBackup: null }
 }
 
-type Stored = { lastBackupAt: string | null; firstSessionDate: string | null; snoozedOn: unknown }
+type Stored = { lastBackupAt: string | null; firstSessionDate: string | null; snoozedOn: unknown; cloudOn: boolean }
 
 async function readStored(db: GritDb): Promise<Stored> {
-  const [settings, first, snoozed] = await Promise.all([getSettings(db), db.sessions.orderBy('date').first(), db.meta.get(REMINDER_SNOOZED_KEY)])
-  return { lastBackupAt: settings.lastBackupAt, firstSessionDate: first?.date ?? null, snoozedOn: snoozed?.value ?? null }
+  // The tests' seam counts as the cloud backup switched off: the reminder behaves as it did before 1.31.
+  const [settings, first, snoozed, cloudOn] = await Promise.all([
+    getSettings(db),
+    db.sessions.orderBy('date').first(),
+    db.meta.get(REMINDER_SNOOZED_KEY),
+    cloudDisabled() ? false : readCloudState(db).then((state) => state.on),
+  ])
+  return { lastBackupAt: settings.lastBackupAt, firstSessionDate: first?.date ?? null, snoozedOn: snoozed?.value ?? null, cloudOn }
 }
 
 export type BackupReminderState = BackupReminder & {
@@ -56,7 +63,10 @@ export type BackupReminderState = BackupReminder & {
   snooze: () => Promise<void>
 }
 
-/** The backup reminder for the Today screen. Not due until everything it depends on has been read. */
+/**
+ * The backup reminder for the Today screen. Not due until everything it depends on has been read. Since 1.31 only while
+ * the cloud backup is switched off: while it is on, its own card says when backups fail.
+ */
 export function useBackupReminder(db: GritDb, today: string): BackupReminderState {
   const [stored, setStored] = useState<Stored | null>(null)
   const isProtected = useStorageProtected()
@@ -69,6 +79,6 @@ export function useBackupReminder(db: GritDb, today: string): BackupReminderStat
     await db.meta.put({ key: REMINDER_SNOOZED_KEY, value: today })
   }, [db, today])
 
-  if (stored == null || isProtected == null || stored.snoozedOn === today) return { due: false, daysSinceBackup: null, snooze }
+  if (stored == null || isProtected == null || stored.snoozedOn === today || stored.cloudOn) return { due: false, daysSinceBackup: null, snooze }
   return { ...backupReminder({ ...stored, storageProtected: isProtected, today }), snooze }
 }

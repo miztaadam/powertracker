@@ -41,7 +41,7 @@ Cloud sessions: Chromium is pre-installed; **never run `playwright install`**, a
 
 1. **One product, two apps:** Consider both `app/` and `web/` for every feature, fix, and wording change; keep backup format and versions (`app/build.gradle.kts` + `web/package.json`) in sync.
 2. **Domain is single source of truth:** Coach rules, maths, library data, and joint maps belong in `domain/`. Never edit `web/src/domain/generated/`, `docs/library/sources.md`, or `docs/library/joints.md` by hand.
-3. **Nothing leaves the phone:** Zero network calls in app code; Android strips internet permission; web CSP allows `'self'` only.
+3. **Only backups leave the phone:** Since 1.31 each app sends its log, encrypted on the phone with the lifter's recovery code, to `/api/backup/` on Grit's own Vercel project (`web/api/`), and nothing else. Android has the internet permission for that alone (HTTPS only); the web CSP still allows `'self'` only, and `web/src/cloud/api.ts` is the only web file allowed to call `fetch` for the network (`npm run lint`; the app's own sound files are the one other `fetch`). Add no other network call.
 4. **Fix forward only:** Never roll the web app back below 1.17 (older copies misread newer logs).
 5. **Preserve Back-button invariants:** All web history navigation goes through `web/src/ui/components/historyCloses.ts` (iPhone/iPad) and `closeRequests.ts` (Android).
 6. **Respect the design system:** Use tokens from `DESIGN.md`; no raw hex, no retired volt green, no borders on cards, tap targets ≥ 48 dp/px, WCAG AA contrast enforced by tests, and honor reduced motion everywhere.

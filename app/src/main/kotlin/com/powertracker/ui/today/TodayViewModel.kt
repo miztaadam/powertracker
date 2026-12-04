@@ -49,6 +49,7 @@ import com.powertracker.domain.model.forSide
 import com.powertracker.domain.plates.PlateLoader
 import com.powertracker.domain.validation.InputValidator
 import com.powertracker.domain.validation.InputWarning
+import com.powertracker.platform.CloudScheduler
 import com.powertracker.platform.systemToday
 import com.powertracker.ui.library.recentExerciseIds
 import kotlinx.coroutines.CancellationException
@@ -255,6 +256,8 @@ class TodayViewModel(
     private val training: TrainingRepository,
     private val advice: AdviceRepository,
     private val settings: SettingsRepository,
+    /** Asked for a forced cloud backup run once a session is finished. */
+    private val cloudScheduler: CloudScheduler = CloudScheduler.NONE,
     /**
      * A clock that only runs forward, in milliseconds, for [SUPERSET_SWITCH_GUARD_MS]: never the calendar's, which can
      * be set. Before [today], which tests pass last.
@@ -1053,6 +1056,7 @@ class TodayViewModel(
             // Nothing to undo.
         }
         local.update { it.copy(summary = summary) }
+        cloudScheduler.request(force = true)
     }
 
     /**
@@ -1168,6 +1172,9 @@ class TodayViewModel(
             advice: AdviceRepository,
             settings: SettingsRepository,
             today: () -> LocalDate = ::systemToday,
-        ): ViewModelProvider.Factory = viewModelFactory { initializer { TodayViewModel(training, advice, settings, today = today) } }
+            cloudScheduler: CloudScheduler = CloudScheduler.NONE,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { TodayViewModel(training, advice, settings, cloudScheduler = cloudScheduler, today = today) }
+        }
     }
 }

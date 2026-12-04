@@ -269,7 +269,8 @@ class InjuryScreensTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h4000dp-xhdpi")
+    // Tall enough for all of Settings at 2x text, with the Cloud backup section (1.31).
+    @Config(qualifiers = "w320dp-h4800dp-xhdpi")
     fun at320dp_theInjuryChipsAndTheirNoteAreWhole_atEveryTextSize() {
         show { SettingsContent(AppSettings(injured = setOf(Joint.LOWER_BACK)), onUpdate = {}, onExport = {}, onRestore = {}, onBack = {}, onInjury = { _, _ -> }) }
         // 1.30: weekday chips wrap cleanly alongside injuries so every label on Settings fits whole at 320 dp up to 2x text.

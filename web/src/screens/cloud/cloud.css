@@ -1,0 +1,55 @@
+/* The cloud backup's screens (1.31). Colours, type and controls come from the components and tokens. */
+
+/* The recovery code: in a fixed-width face so look-alike letters stand apart, and selectable to copy by hand. */
+/* `p.` outranks the type style's `font` shorthand (title-medium), which would put the text face back. */
+p.cloud-code {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--container);
+  color: var(--text);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Each half of the code stays on one line. */
+.cloud-code-half {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* The takeover line leads, in the body's own text colour. */
+.cloud-lead {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+}
+
+/* "Have a code from another phone?  Restore from it": a line of its own under the buttons. */
+.cloud-restore-line {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0 var(--space-2);
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* The summary and the copies of a backup found by its code. */
+.cloud-summary {
+  margin: var(--space-3) 0 0;
+  color: var(--text);
+}
+
+.cloud-copies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}

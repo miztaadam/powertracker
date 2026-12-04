@@ -44,6 +44,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.powertracker.data.AdviceRepository
+import com.powertracker.data.BackupService
+import com.powertracker.ui.cloud.CloudCardsUi
+import com.powertracker.ui.cloud.CloudControls
+import com.powertracker.ui.cloud.CodeScreen
+import com.powertracker.ui.cloud.cloudCards
+import com.powertracker.ui.plan.rememberExportBackup
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import com.powertracker.data.SettingsRepository
 import com.powertracker.data.TrainingRepository
 import com.powertracker.domain.coach.WarmUpSet
@@ -55,6 +63,7 @@ import com.powertracker.domain.model.MissPoint
 import com.powertracker.domain.model.PlateCount
 import com.powertracker.domain.model.SkipReason
 import com.powertracker.domain.model.TrainingMode
+import com.powertracker.platform.CloudScheduler
 import com.powertracker.ui.coach.WelcomeBackCard
 import com.powertracker.platform.systemToday
 import com.powertracker.ui.components.EmptyState
@@ -142,8 +151,14 @@ fun TodayScreen(
     restTimer: RestTimerUi? = null,
     onOpenPlan: () -> Unit = {},
     onOpenExercise: ((Long) -> Unit)? = null,
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
+    /** 1.31: the cloud backup's cards. Without it there are none. */
+    cloud: CloudControls? = null,
+    /** For the 7-day card's "Export a backup file". */
+    backup: BackupService? = null,
+    now: () -> Long = System::currentTimeMillis,
 ) {
-    val viewModel = rememberTodayViewModel(training, advice, settings, today)
+    val viewModel = rememberTodayViewModel(training, advice, settings, today, cloudScheduler = cloudScheduler)
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     val setLogged by rememberUpdatedState(onSetLogged)
@@ -223,7 +238,36 @@ fun TodayScreen(
             onClearPendingRight = viewModel::clearPendingRight,
         )
     }
-    TodayContent(state, actions, restTimer, snackbar, onOpenExercise = onOpenExercise)
+    // The cloud backup's cards (1.31): the code to save, and seven days without a backup.
+    val cloudState by (cloud?.state ?: CloudControls.NONE).collectAsState(initial = null)
+    var showCode by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val exportBackup = if (backup != null) rememberExportBackup(backup, now, today, snackbar) else null
+    val cards = cloud?.let { controls ->
+        CloudCardsUi.of(
+            cloudState, now(),
+            onShowCode = { showCode = true },
+            // A failure stays on the card, quietly.
+            onTryNow = { scope.launch { runCatching { controls.tryNow(now()) } } },
+            onExport = { exportBackup?.invoke() },
+        )
+    }
+    TodayContent(state, actions, restTimer, snackbar, onOpenExercise = onOpenExercise, cloudCards = cards)
+    if (showCode && cloud != null) {
+        cloudState?.code?.let { code ->
+            CodeScreen(
+                code, cloudState?.takenOver ?: false,
+                onSaved = {
+                    showCode = false
+                    scope.launch { runCatching { cloud.markSaved() } }
+                },
+                onDismiss = {
+                    showCode = false
+                    scope.launch { runCatching { cloud.markScreenSeen() } }
+                },
+            )
+        }
+    }
 }
 
 /**
@@ -237,6 +281,7 @@ fun rememberTodayViewModel(
     settings: SettingsRepository,
     today: () -> LocalDate = ::systemToday,
     owner: ViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner for the Today view model" },
+    cloudScheduler: CloudScheduler = CloudScheduler.NONE,
 ): TodayViewModel {
     // One view model per calendar day: coming back to the app the next morning starts a fresh day.
     var date by remember { mutableStateOf(today()) }
@@ -246,7 +291,7 @@ fun rememberTodayViewModel(
     }
     // The view model is keyed by the day it was opened for, but gets the real clock: a view model
     // left over from an earlier day must see that the day has changed and stop writing.
-    return viewModel(viewModelStoreOwner = owner, key = "today-$date", factory = TodayViewModel.factory(training, advice, settings, today))
+    return viewModel(viewModelStoreOwner = owner, key = "today-$date", factory = TodayViewModel.factory(training, advice, settings, today, cloudScheduler))
 }
 
 private val HEADER_DATE = DateTimeFormatter.ofPattern("EEEE d MMMM")
@@ -259,6 +304,8 @@ fun TodayContent(
     restTimer: RestTimerUi? = null,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     onOpenExercise: ((Long) -> Unit)? = null,
+    /** 1.31: the cloud backup's cards, next to the welcome-back card. */
+    cloudCards: CloudCardsUi? = null,
 ) {
     val items = state.items
     val inSession = state.inSession
@@ -356,8 +403,16 @@ fun TodayContent(
 
     val list = rememberLazyListState()
     // The note and the welcome-back card, when shown, come before the exercises: the first exercise keeps them in view.
-    val leading = (if (state.sideNote != null) 1 else 0) + (if (state.welcomeBack) 1 else 0)
+    val leading = (if (state.sideNote != null) 1 else 0) + (if (state.welcomeBack) 1 else 0) + (if (state.loading) 0 else cloudCards?.count ?: 0)
     val activeIndex = items.indexOf(active)
+    // A cloud card that comes while Today is open goes above what is shown: outside a session, the list goes up to it,
+    // or it would sit unseen above the start card.
+    val cloudCount = if (state.loading) 0 else cloudCards?.count ?: 0
+    var cloudCountShown by remember { mutableIntStateOf(cloudCount) }
+    LaunchedEffect(cloudCount) {
+        if (cloudCount > cloudCountShown && !inSession) list.scrollToItem(0)
+        cloudCountShown = cloudCount
+    }
     LaunchedEffect(activeIndex, inSession) {
         if (inSession && activeIndex >= 0) {
             val target = if (activeIndex == 0) 0 else activeIndex + leading
@@ -397,6 +452,7 @@ fun TodayContent(
                 if (state.welcomeBack) {
                     item(key = "welcome-back") { WelcomeBackCard(onResume = actions.onResumePlan, onGoalsChanged = actions.onGoalsChanged) }
                 }
+                cloudCards(cloudCards)
             }
             when {
                 state.loading -> Unit

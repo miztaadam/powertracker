@@ -33,6 +33,8 @@ export default defineConfig({
         // workbox's default, kept.)
         globIgnores: ['**/node_modules/**/*', reloadClients],
         navigateFallback: 'index.html',
+        // The cloud backup functions (1.31) are never answered with the app's page.
+        navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
         // The app's main chunk passed the 2 MiB default in 1.16.1 (the shared domain is most of it). At the default,
         // vite-plugin-pwa stops `npm run build` with "error during build: ... Configure

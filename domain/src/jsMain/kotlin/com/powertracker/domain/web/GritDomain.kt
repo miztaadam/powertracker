@@ -1014,6 +1014,31 @@ object GritDomain {
         return JsSessionRecap(recap.tonnageKg, recap.prCount)
     }
 
+    /** Cloud backup: a recovery code from exactly 25 random bytes. */
+    fun recoveryCodeFromRandom(bytes: ByteArray): String = com.powertracker.domain.cloud.RecoveryCode.fromRandom(bytes)
+
+    /** The canonical code for anything typed or pasted, or null when it is not a code. */
+    fun recoveryCodeNormalize(input: String): String? = com.powertracker.domain.cloud.RecoveryCode.normalize(input)
+
+    fun recoveryCodeDisplay(code: String): String = com.powertracker.domain.cloud.RecoveryCode.display(code)
+
+    fun cloudUploadNow(force: Boolean, lastAttemptAtMs: Double?, nowMs: Double): Boolean =
+        com.powertracker.domain.cloud.CloudBackupPolicy.uploadNow(force, lastAttemptAtMs?.toLong(), nowMs.toLong())
+
+    fun cloudRefreshDue(lastSuccessAtMs: Double?, nowMs: Double): Boolean =
+        com.powertracker.domain.cloud.CloudBackupPolicy.refreshDue(lastSuccessAtMs?.toLong(), nowMs.toLong())
+
+    fun cloudFailingCardDue(on: Boolean, pendingSinceMs: Double?, nowMs: Double): Boolean =
+        com.powertracker.domain.cloud.CloudBackupPolicy.failingCardDue(on, pendingSinceMs?.toLong(), nowMs.toLong())
+
+    fun cloudSaveCodeCardDue(on: Boolean, screenSeen: Boolean, codeSaved: Boolean): Boolean =
+        com.powertracker.domain.cloud.CloudBackupPolicy.saveCodeCardDue(on, screenSeen, codeSaved)
+
+    fun cloudLastSavedLine(daysAgo: Int?, time: String): String =
+        com.powertracker.domain.cloud.CloudBackupPolicy.lastSavedLine(daysAgo, time)
+
+    fun cloudWorkoutsText(n: Int): String = com.powertracker.domain.cloud.CloudBackupPolicy.workoutsText(n)
+
     private fun ratioRange(numerator: MainLift, denominator: MainLift, typical: ClosedFloatingPointRange<Double>) =
         JsRatioRange(numerator.name, denominator.name, typical.start, typical.endInclusive)
 }

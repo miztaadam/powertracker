@@ -22,6 +22,7 @@ import { RpeInfoButton } from '../library/RpeSheet'
 import { LOCK_UNSUPPORTED } from '../lock/LockScreen'
 import { appVersionLine, appVersionSpoken } from './appVersion'
 import { BackupCard } from './BackupCard'
+import { CloudBackupCard } from './CloudBackupCard'
 import { APP_VERSION, BUILD_ID } from './build'
 import './settings.css'
 
@@ -50,7 +51,7 @@ const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7]
 const SAVE_FAILED = "Couldn't save — try again."
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
-/** Every setting, then backup and restore, then the version line. */
+/** Every setting, then the cloud backup, the file backup and restore, then the version line. */
 export function SettingsScreen({ db, onBack, onOpenGuide = () => {}, today = todayIso, now = Date.now }: SettingsScreenProps) {
   const settings = useSettings(db)
   // The mode switch animation (1.15): the rows follow the side shown, which lags the stored side until the impact or
@@ -114,7 +115,10 @@ export function SettingsScreen({ db, onBack, onOpenGuide = () => {}, today = tod
                 })
               }}
             />
-            <SectionHeader title="Backup" />
+            {/* 1.31: the automatic, encrypted backup first; the file backup, as before, after it. */}
+            <SectionHeader title="Cloud backup" />
+            <CloudBackupCard db={db} now={now} onMessage={say} />
+            <SectionHeader title="Backup file" />
             <BackupCard db={db} lastBackupAt={settings.settings.lastBackupAt} storageProtected={settings.storageProtected} safetyCopy={settings.safetyCopy} safetyCopyDate={settings.safetyCopyDate} today={today} now={now} onMessage={say} />
             {/* The guide (1.16): always here, for a replay. It writes nothing. */}
             <SectionHeader title={GUIDE_SECTION} />

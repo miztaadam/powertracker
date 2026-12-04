@@ -129,7 +129,12 @@ data class FinishedSession(val sessionId: Long, val date: LocalDate, val setCoun
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 class SettingsRepository(context: Context) {
-    private val store = context.applicationContext.settingsStore
+    /**
+     * The one settings store of this process. The cloud backup keeps its `cloud:*` keys here too
+     * ([com.powertracker.data.cloud.CloudStore]), outside AppSettings like [guideSeen]: a DataStore allows one instance
+     * per file.
+     */
+    internal val store = context.applicationContext.settingsStore
 
     val settings: Flow<AppSettings> = store.data.map { it.toAppSettings() }
 

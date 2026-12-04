@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -63,6 +67,13 @@ import com.powertracker.data.BackupResult
 import com.powertracker.data.BackupService
 import com.powertracker.data.RestAlert
 import com.powertracker.data.SettingsRepository
+import com.powertracker.ui.cloud.BACKUP_RESTORED
+import com.powertracker.ui.cloud.CLOUD_UNREACHABLE
+import com.powertracker.ui.cloud.CloudControls
+import com.powertracker.ui.cloud.CodeScreen
+import com.powertracker.ui.cloud.RestoreFromCloud
+import com.powertracker.ui.cloud.SwitchResult
+import com.powertracker.ui.cloud.cloudStatusLine
 import com.powertracker.domain.model.TrainingMode
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.LaunchedEffect
@@ -152,6 +163,8 @@ fun SettingsScreen(
     onOpenGuide: () -> Unit = {},
     /** 1.29: with it, Settings has its Injuries section: marking a joint forgets today's open targets ([setInjury]). */
     advice: AdviceRepository? = null,
+    /** 1.31: the cloud backup. Without it the section is drawn, but its buttons and switch do nothing. */
+    cloud: CloudControls? = null,
 ) {
     val settings by settingsRepo.settings.collectAsState(initial = AppSettings())
     val scope = rememberCoroutineScope()
@@ -180,18 +193,7 @@ fun SettingsScreen(
         modeSwitch?.prefetch(ModeSwitchKind.into(if (stored == TrainingMode.POWERLIFTING) TrainingMode.BODYBUILDING else TrainingMode.POWERLIFTING))
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val ok = runCatching {
-                val text = Backup.encode(backup.export(now()))
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Cannot open file")
-                }
-            }.isSuccess
-            snackbar.showSnackbar(if (ok) "Backup saved." else "Couldn't save the backup.")
-        }
-    }
+    val exportBackup = rememberExportBackup(backup, now, today, snackbar)
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -208,10 +210,51 @@ fun SettingsScreen(
         }
     }
 
+    // 1.31: the cloud backup's section, its code screen, its restore and the switch-off question.
+    val cloudState by (cloud?.state ?: CloudControls.NONE).collectAsState(initial = null)
+    var cloudOpen by remember { mutableStateOf<CloudOpen?>(null) }
+    // One change of the switch at a time.
+    var switching by remember { mutableStateOf(false) }
+    fun setCloudOn(on: Boolean, delete: Boolean) {
+        val controls = cloud ?: return
+        if (switching) return
+        switching = true
+        // Started here and run by the cloud backup, not this screen: a rotation or Back mid-delete does not stop it.
+        val change = controls.setOn(on, delete, now())
+        scope.launch {
+            val result = try {
+                change.await()
+            } catch (e: Exception) {
+                // This screen going is not a failed change: the change goes on without it.
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                null
+            } finally {
+                // Free before the message, which stays up a few seconds: the switch can be tried again meanwhile.
+                switching = false
+            }
+            when (result) {
+                null -> snackbar.showSnackbar(SAVE_FAILED)
+                SwitchResult.UNREACHABLE -> snackbar.showSnackbar(CLOUD_UNREACHABLE)
+                SwitchResult.OK -> Unit
+            }
+        }
+    }
+    val cloudSection = CloudSectionUi(
+        statusLine = cloudStatusLine(cloudState, now()),
+        on = cloudState?.on ?: true,
+        onShowCode = {
+            // A phone whose code was not made yet (the launch's step is off in tests) gets it now.
+            cloud?.let { controls -> scope.launch { if (runCatching { controls.ensureCode() }.isSuccess) cloudOpen = CloudOpen.CODE } }
+        },
+        onRestore = { if (cloud != null) cloudOpen = CloudOpen.RESTORE },
+        onSwitch = { on -> if (on) setCloudOn(true, false) else if (cloud != null) cloudOpen = CloudOpen.ASK_DELETE },
+    )
+
     SettingsContent(
         settings = settings,
         onUpdate = ::update,
-        onExport = { exportLauncher.launch(backupFileName(today())) },
+        cloud = cloudSection,
+        onExport = exportBackup,
         onRestore = { importLauncher.launch(arrayOf("*/*")) },
         onBack = onBack,
         snackbar = snackbar,
@@ -242,6 +285,91 @@ fun SettingsScreen(
             onCancel = { pendingRestore = null },
         )
     }
+
+    if (cloud != null) {
+        when (cloudOpen) {
+            CloudOpen.CODE -> cloudState?.code?.let { code ->
+                CodeScreen(
+                    code, cloudState?.takenOver ?: false,
+                    onSaved = {
+                        cloudOpen = null
+                        scope.launch { runCatching { cloud.markSaved() } }
+                    },
+                    onDismiss = {
+                        cloudOpen = null
+                        scope.launch { runCatching { cloud.markScreenSeen() } }
+                    },
+                )
+            }
+            CloudOpen.RESTORE -> RestoreFromCloud(cloud, backup, now = now, onClose = { restored ->
+                cloudOpen = null
+                if (restored) scope.launch { snackbar.showSnackbar(BACKUP_RESTORED) }
+            })
+            CloudOpen.ASK_DELETE -> AlertDialog(
+                // Dismissed without an answer, the switch stays on.
+                onDismissRequest = { cloudOpen = null },
+                title = { Text(ASK_DELETE_BACKUPS) },
+                confirmButton = {
+                    PrimaryButton(DELETE_THEM, {
+                        cloudOpen = null
+                        setCloudOn(false, true)
+                    }, compact = true)
+                },
+                dismissButton = {
+                    QuietButton(KEEP_THEM, {
+                        cloudOpen = null
+                        setCloudOn(false, false)
+                    })
+                },
+            )
+            null -> Unit
+        }
+    }
+}
+
+/** Which of the cloud backup's dialogs is open. */
+private enum class CloudOpen { CODE, RESTORE, ASK_DELETE }
+
+const val CLOUD_SECTION = "Cloud backup"
+const val BACKUP_FILE_SECTION = "Backup file"
+const val BACKUP_FILE_BODY = "Save your log as a file, or restore one from a file."
+const val AUTO_BACKUP = "Back up automatically"
+const val SHOW_RECOVERY_CODE = "Show recovery code"
+const val RESTORE_FROM_CLOUD = "Restore from cloud backup"
+const val ASK_DELETE_BACKUPS = "Also delete your backups from the server?"
+const val KEEP_THEM = "Keep them"
+const val DELETE_THEM = "Delete them"
+
+/** Settings' Cloud backup section (1.31): the status line, and what its buttons and switch do. */
+data class CloudSectionUi(
+    val statusLine: String = "Not saved yet",
+    val on: Boolean = true,
+    val onShowCode: () -> Unit = {},
+    val onRestore: () -> Unit = {},
+    val onSwitch: (Boolean) -> Unit = {},
+)
+
+/**
+ * "Export backup": the file chooser, then the log written to the file chosen, and a line in [snackbar]. Settings' Backup
+ * file section and Today's 7-day card both use it.
+ */
+@Composable
+fun rememberExportBackup(backup: BackupService, now: () -> Long, today: () -> LocalDate, snackbar: SnackbarHostState): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = runCatching {
+                val text = Backup.encode(backup.export(now()))
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Cannot open file")
+                }
+            }.isSuccess
+            snackbar.showSnackbar(if (ok) "Backup saved." else "Couldn't save the backup.")
+        }
+    }
+    return { launcher.launch(backupFileName(today())) }
 }
 
 /** A backup file picked to restore, with the sides whose plan restoring it would remove ([BackupService.sidesLosingPlan]). */
@@ -298,6 +426,9 @@ fun SettingsContent(
     onOpenGuide: () -> Unit = {},
     /** 1.29: marks a joint as injured, or takes the mark off. Without it the Injuries section is not drawn. */
     onInjury: ((Joint, Boolean) -> Unit)? = null,
+    /** 1.31: the Cloud backup section. */
+    cloud: CloudSectionUi = CloudSectionUi(),
+    scroll: ScrollState = rememberScrollState(),
 ) {
     val scheme = MaterialTheme.colorScheme
     // While a mode switch animation runs, the rows are the side the theme shows (it lags the stored side until the
@@ -319,7 +450,7 @@ fun SettingsContent(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(start = Space.gutter, end = Space.gutter, bottom = Space.xl),
+            Modifier.padding(padding).verticalScroll(scroll).padding(start = Space.gutter, end = Space.gutter, bottom = Space.xl),
         ) {
             SectionHeader("Training style")
             Group {
@@ -432,10 +563,22 @@ fun SettingsContent(
                 SwitchRow("App lock", "Ask for your fingerprint, face or screen lock when Grit opens, and after a minute away", settings.appLock) { v -> onUpdate { it.copy(appLock = v) } }
             }
 
-            SectionHeader("Backup", Modifier.padding(top = Space.m))
+            // 1.31: the automatic, encrypted backup first; the file backup, as before, after it.
+            SectionHeader(CLOUD_SECTION, Modifier.padding(top = Space.m).testTag("cloud-section"))
+            PtCard(Modifier.modeSwitchElement()) {
+                Text(cloud.statusLine, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.testTag("cloud-status"))
+                SecondaryButton(SHOW_RECOVERY_CODE, cloud.onShowCode, Modifier.fillMaxWidth(), icon = Icons.Filled.LockOpen, textMaxLines = Int.MAX_VALUE)
+                SecondaryButton(RESTORE_FROM_CLOUD, cloud.onRestore, Modifier.fillMaxWidth(), icon = Icons.Filled.Download, textMaxLines = Int.MAX_VALUE)
+            }
+            Spacer(Modifier.height(Space.m))
+            Group {
+                SwitchRow(AUTO_BACKUP, null, cloud.on, Modifier.testTag("cloud-switch"), onChange = cloud.onSwitch)
+            }
+
+            SectionHeader(BACKUP_FILE_SECTION, Modifier.padding(top = Space.m))
             PtCard(Modifier.modeSwitchElement()) {
                 Text(
-                    "Your log lives only on this phone. Export a file now and then so you can restore it.",
+                    BACKUP_FILE_BODY,
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -491,20 +634,20 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
 private fun RowDivider() = SoftDivider()
 
 @Composable
-private fun RowLabel(label: String, supporting: String, modifier: Modifier = Modifier, labelAction: (@Composable () -> Unit)? = null) {
+private fun RowLabel(label: String, supporting: String?, modifier: Modifier = Modifier, labelAction: (@Composable () -> Unit)? = null) {
     Column(modifier.padding(vertical = Space.m)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
             labelAction?.invoke()
         }
-        Text(supporting, style = MaterialTheme.typography.bodySmall, color = PowertrackerTheme.colors.muted)
+        if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodySmall, color = PowertrackerTheme.colors.muted)
     }
 }
 
 @Composable
 private fun SwitchRow(
     label: String,
-    supporting: String,
+    supporting: String?,
     checked: Boolean,
     modifier: Modifier = Modifier,
     switchModifier: Modifier = Modifier,

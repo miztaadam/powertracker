@@ -15,5 +15,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["vite/client", "vite-plugin-pwa/client", "vitest/globals", "node"]
   },
-  "include": ["src", "e2e", "scripts/*.d.ts", "vitest.config.ts", "playwright.config.ts"]
+  "include": ["src", "api", "e2e", "scripts/*.d.ts", "vitest.config.ts", "playwright.config.ts"]
 }
