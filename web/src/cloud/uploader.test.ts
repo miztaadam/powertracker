@@ -1,0 +1,292 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Dexie from 'dexie'
+import { handleBackup, type BackupOp } from '../../api/_lib/backupServer'
+import { memoryStore } from '../../api/_lib/memoryStore'
+import { encodeBackup, exportBackup } from '../backup/backup'
+import { ensureSeeded, openGritDb, type GritDb } from '../db/db'
+import { takeOver } from './api'
+import { contentHash, deriveKeys, open as openEnvelope } from './crypto'
+import { CLOUD_KEY, ensureCode, readCloudState, writeCloudState } from './state'
+import { maybeUpload, uploadInFlight } from './uploader'
+
+const T0 = 1_793_000_000_000
+const MINUTE = 60_000
+
+let n = 0
+const dbs: { db: GritDb; name: string }[] = []
+async function openDb(): Promise<GritDb> {
+  const name = `grit-cloud-upload-test-${++n}`
+  const db = await openGritDb(name)
+  dbs.push({ db, name })
+  await ensureSeeded(db)
+  return db
+}
+async function addSession(db: GritDb, date: string) {
+  await db.sessions.add({ date, bodyweightKg: null, readiness: null })
+}
+
+type Call = { op: BackupOp; device: string | null; id: string | null }
+/** The real server (`api/_lib/backupServer.ts`) on a memory store, behind a stubbed `fetch`. */
+function fakeServer() {
+  const store = memoryStore()
+  const server = {
+    now: T0,
+    up: true,
+    /** Answers instead of the server when set. */
+    answer: null as null | ((op: BackupOp) => Response),
+    calls: [] as Call[],
+    uploads: () => server.calls.filter((c) => c.op === 'upload'),
+  }
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const op = url.replace('/api/backup/', '') as BackupOp
+    const headers = new Headers(init.headers)
+    server.calls.push({ op, device: headers.get('X-Grit-Device'), id: headers.get('X-Grit-Id') })
+    if (!server.up) throw new TypeError('Failed to fetch')
+    if (server.answer) return server.answer(op)
+    // Node's Request does not take jsdom's AbortSignal: the signal stays with the client.
+    const request = new Request(`https://grit.test${url}`, { method: init.method, headers: init.headers, body: init.body })
+    return handleBackup(op, request, store, server.now, 'preview/')
+  })
+  return server
+}
+
+const hashOf = async (db: GritDb) => contentHash(encodeBackup({ ...(await exportBackup(db, T0)), exportedAt: 0 }))
+
+beforeEach(() => {
+  localStorage.removeItem(CLOUD_KEY)
+})
+afterEach(async () => {
+  for (const { db, name } of dbs.splice(0)) {
+    await uploadInFlight(db)
+    db.close()
+    await Dexie.delete(name)
+  }
+  vi.unstubAllGlobals()
+  localStorage.removeItem(CLOUD_KEY)
+})
+
+describe('cloud uploader', () => {
+  it('cloudUpload_emptyLog_uploadsNothing', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('empty')
+    expect(server.calls).toEqual([])
+    expect((await readCloudState(db)).lastHash).toBeNull()
+  })
+
+  it('cloudUpload_unchanged_noRequest', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('uploaded')
+    expect(server.calls).toHaveLength(1)
+
+    await writeCloudState(db, { pendingSince: T0 + MINUTE })
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + 2 * MINUTE })).toBe('unchanged')
+    expect(server.calls).toHaveLength(1)
+    const state = await readCloudState(db)
+    expect(state.pendingSince).toBeNull()
+    expect(state.lastAttemptAt).toBe(T0)
+  })
+
+  it('cloudUpload_throttledWithinTheHour_unlessForced', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: false, nowMs: T0 })).toBe('uploaded')
+
+    await addSession(db, '2026-12-02')
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + 30 * MINUTE })).toBe('throttled')
+    expect(server.uploads()).toHaveLength(1)
+    let state = await readCloudState(db)
+    expect(state.pendingSince).toBe(T0 + 30 * MINUTE)
+    expect(state.lastAttemptAt).toBe(T0)
+
+    server.now = T0 + 31 * MINUTE
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + 31 * MINUTE })).toBe('uploaded')
+    expect(server.uploads()).toHaveLength(2)
+
+    await addSession(db, '2026-12-03')
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + 90 * MINUTE })).toBe('throttled')
+    server.now = T0 + 92 * MINUTE
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + 92 * MINUTE })).toBe('uploaded')
+    expect(server.uploads()).toHaveLength(3)
+    state = await readCloudState(db)
+    expect(state.lastAttemptAt).toBe(T0 + 92 * MINUTE)
+  })
+
+  it('cloudUpload_success_setsStateAndClearsPending', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    await writeCloudState(db, { updateNeeded: true, pendingSince: T0 - 5 * MINUTE })
+    server.now = T0 + 7
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('uploaded')
+
+    const state = await readCloudState(db)
+    expect(state.lastHash).toBe(await hashOf(db))
+    expect(state.lastSuccessAt).toBe(T0 + 7) // the server's savedAt
+    expect(state.lastAttemptAt).toBe(T0)
+    expect(state.pendingSince).toBeNull()
+    expect(state.updateNeeded).toBe(false)
+    expect(server.uploads()).toEqual([{ op: 'upload', device: state.device, id: (await deriveKeys(state.code!)).backupId }])
+
+    // What was uploaded is this log, with the real exportedAt, locked with this phone's code.
+    const download = await fetch('/api/backup/download', {
+      method: 'POST',
+      headers: { 'X-Grit-Api': '1', 'X-Grit-Id': (await deriveKeys(state.code!)).backupId, 'X-Grit-Key': (await deriveKeys(state.code!)).writeKey },
+    })
+    const text = await openEnvelope(await deriveKeys(state.code!), new Uint8Array(await download.arrayBuffer()))
+    expect(text).toBe(encodeBackup(await exportBackup(db, T0)))
+  })
+
+  it('cloudUpload_failure_keepsPendingSince', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    server.up = false
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('failed')
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + 5 * MINUTE })).toBe('failed')
+    let state = await readCloudState(db)
+    expect(state.pendingSince).toBe(T0)
+    expect(state.lastAttemptAt).toBe(T0 + 5 * MINUTE)
+    expect(state.lastHash).toBeNull()
+    expect(state.lastSuccessAt).toBeNull()
+
+    // Any other answer is a failure too, and keeps the first pending time.
+    server.up = true
+    server.answer = () => new Response(JSON.stringify({ error: 'RATE_LIMITED' }), { status: 429 })
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + 10 * MINUTE })).toBe('failed')
+    state = await readCloudState(db)
+    expect(state.pendingSince).toBe(T0)
+    expect(state.updateNeeded).toBe(false)
+  })
+
+  it('cloudUpload_takenOver_startsNewCodeWithLead', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('uploaded')
+    await writeCloudState(db, { screenSeen: true, codeSaved: true })
+    const before = await readCloudState(db)
+
+    // Another phone restored with this code and claimed it.
+    expect(await takeOver(await deriveKeys(before.code!), 'another-phone')).toEqual({ ok: true, value: undefined })
+
+    await addSession(db, '2026-12-02')
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + MINUTE })).toBe('takenOver')
+    const after = await readCloudState(db)
+    expect(after.code).not.toBe(before.code)
+    expect(after.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{25}$/)
+    expect(after.device).toBe(before.device)
+    expect(after).toMatchObject({
+      takenOver: true,
+      screenSeen: false,
+      codeSaved: false,
+      lastHash: null,
+      lastSuccessAt: null,
+      pendingSince: T0 + MINUTE,
+      takeoverPending: false,
+    })
+
+    // The next upload goes under the new code.
+    server.now = T0 + 2 * MINUTE
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + 2 * MINUTE })).toBe('uploaded')
+    expect(server.uploads().at(-1)!.id).toBe((await deriveKeys(after.code!)).backupId)
+  })
+
+  it('cloudUpload_updateGrit_setsFlag', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    server.answer = () => new Response(JSON.stringify({ error: 'UPDATE_GRIT' }), { status: 426 })
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('updateNeeded')
+    const state = await readCloudState(db)
+    expect(state.updateNeeded).toBe(true)
+    expect(state.pendingSince).toBe(T0)
+    expect(state.lastHash).toBeNull()
+  })
+
+  it('cloudTakeoverPending_claimsBeforeUpload', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    await ensureCode(db)
+    await writeCloudState(db, { takeoverPending: true })
+
+    server.up = false
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('failed')
+    expect(server.calls.map((c) => c.op)).toEqual(['takeover'])
+    let state = await readCloudState(db)
+    expect(state.pendingSince).toBe(T0)
+    expect(state.takeoverPending).toBe(true)
+    expect(state.lastAttemptAt).toBeNull()
+
+    // A server that asks for a newer Grit: the flag is set, still no upload.
+    server.up = true
+    server.answer = () => new Response(JSON.stringify({ error: 'UPDATE_GRIT' }), { status: 426 })
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + MINUTE })).toBe('updateNeeded')
+    expect(server.calls.map((c) => c.op)).toEqual(['takeover', 'takeover'])
+    state = await readCloudState(db)
+    expect(state.updateNeeded).toBe(true)
+    expect(state.pendingSince).toBe(T0)
+    expect(state.takeoverPending).toBe(true)
+  })
+
+  it('cloudUpload_concurrentCalls_uploadOnce', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    const first = maybeUpload(db, { force: true, nowMs: T0 })
+    const second = maybeUpload(db, { force: true, nowMs: T0 })
+    expect(second).toBe(first)
+    expect(await Promise.all([first, second])).toEqual(['uploaded', 'uploaded'])
+    expect(server.uploads()).toHaveLength(1)
+    expect(uploadInFlight(db)).toBeNull()
+
+    // Once it has finished, the next call runs on its own.
+    expect(await maybeUpload(db, { force: true, nowMs: T0 + MINUTE })).toBe('unchanged')
+  })
+
+  it('cloudUpload_disabledSeam_noRequest', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    localStorage.setItem(CLOUD_KEY, 'off')
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('disabled')
+    expect(server.calls).toEqual([])
+    expect(await db.meta.where('key').startsWith('cloud:').count()).toBe(0)
+  })
+
+  it('cloudUpload_off_noRequest', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    await writeCloudState(db, { on: false, takeoverPending: true })
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('off')
+    expect(server.calls).toEqual([])
+    expect((await readCloudState(db)).pendingSince).toBeNull()
+  })
+
+  it('cloudUpload_takeoverPending_claimsEvenWhenUnchangedOrThrottled', async () => {
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    expect(await maybeUpload(db, { force: false, nowMs: T0 })).toBe('uploaded')
+
+    // Unchanged: the claim is still made.
+    await writeCloudState(db, { takeoverPending: true })
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + MINUTE })).toBe('unchanged')
+    expect(server.calls.map((c) => c.op)).toEqual(['upload', 'takeover'])
+    expect((await readCloudState(db)).takeoverPending).toBe(false)
+
+    // Throttled: the claim is still made, the upload waits.
+    await addSession(db, '2026-12-02')
+    await writeCloudState(db, { takeoverPending: true })
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + 2 * MINUTE })).toBe('throttled')
+    expect(server.calls.map((c) => c.op)).toEqual(['upload', 'takeover', 'takeover'])
+    const state = await readCloudState(db)
+    expect(state.takeoverPending).toBe(false)
+    expect(state.pendingSince).toBe(T0 + 2 * MINUTE)
+  })
+})

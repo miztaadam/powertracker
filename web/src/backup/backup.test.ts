@@ -341,6 +341,30 @@ describe('backup', () => {
     expect(told).toBe(1)
   })
 
+  it('restore_keepsCloudMeta', async () => {
+    const db = await openDb()
+    // The cloud backup's state belongs to this phone (1.31): a file restore leaves every `cloud:*` row as it was.
+    const cloud = [
+      { key: 'cloud:code', value: '0123456789ABCDEFGHJKMNPQR' },
+      { key: 'cloud:device', value: '8f0c2a5e-1b2d-4c3e-9f4a-5b6c7d8e9f00' },
+      { key: 'cloud:on', value: true },
+      { key: 'cloud:screenSeen', value: true },
+      { key: 'cloud:codeSaved', value: false },
+      { key: 'cloud:takenOver', value: false },
+      { key: 'cloud:takeoverPending', value: true },
+      { key: 'cloud:lastSuccessAt', value: 1_793_000_000_000 },
+      { key: 'cloud:lastHash', value: 'ab'.repeat(32) },
+      { key: 'cloud:pendingSince', value: 1_793_000_100_000 },
+      { key: 'cloud:lastAttemptAt', value: 1_793_000_200_000 },
+      { key: 'cloud:updateNeeded', value: false },
+    ]
+    await db.meta.bulkPut(cloud)
+    await restoreBackup(db, decodeOk(readFileSync(ANDROID_FIXTURE, 'utf8')))
+    expect(await db.meta.bulkGet(cloud.map((r) => r.key))).toEqual(cloud)
+    // And an export carries none of them.
+    expect(encodeBackup(await exportBackup(db, EXPORTED_AT))).not.toContain('cloud:')
+  })
+
   it('restore_neverChangesThisDevicesAppLock', async () => {
     const db = await openDb()
     const fixture = decodeOk(readFileSync(ANDROID_FIXTURE, 'utf8'))

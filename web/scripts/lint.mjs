@@ -138,8 +138,9 @@ for (const file of walk(srcRoot)) {
 
     // Offline privacy invariant: nothing leaves the phone
     const allowLocalSoundFetch = rel === 'ui/motion/modeSwitchFeedback.ts'
+    const allowCloudBackupFetch = rel === 'cloud/api.ts'
     if (
-      (!allowLocalSoundFetch && /\bfetch\s*\(/.test(raw)) ||
+      (!allowLocalSoundFetch && !allowCloudBackupFetch && /\bfetch\s*\(/.test(raw)) ||
       /\b(XMLHttpRequest|WebSocket|sendBeacon)\b/.test(raw)
     ) {
       addError(
@@ -147,7 +148,7 @@ for (const file of walk(srcRoot)) {
         lineNo,
         'privacy/offline-only',
         'Network API usage detected in app code.',
-        'Grit is strictly offline ("Nothing leaves the phone", CLAUDE.md). Remove external network calls; only local bundled sound loading in `ui/motion/modeSwitchFeedback.ts` is allowed.',
+        'Grit is strictly offline ("Nothing leaves the phone", CLAUDE.md). Remove external network calls; only the cloud backup (`cloud/api.ts`) and local sound loading (`ui/motion/modeSwitchFeedback.ts`) are allowed.',
       )
     }
 

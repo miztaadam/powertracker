@@ -1,0 +1,84 @@
+import { encodeBackup, exportBackup } from '../backup/backup'
+import type { GritDb } from '../db/db'
+import { grit } from '../domain'
+import { isNewUser } from '../screens/guide/guideSeen'
+import { takeOver, uploadCopy } from './api'
+import { contentHash, deriveKeys, seal } from './crypto'
+import { cloudDisabled, ensureCode, readCloudState, startNewCode, writeCloudState } from './state'
+
+/*
+ * Uploads the log when it has changed, in the order of docs/exec-plans/2026-12-04-cloud-backup.md, "Client upload
+ * order". A failure never throws: it is kept in the state, for the Settings line and the 7-day card.
+ */
+
+export type UploadOutcome = 'disabled' | 'off' | 'empty' | 'unchanged' | 'throttled' | 'uploaded' | 'failed' | 'takenOver' | 'updateNeeded'
+
+/** The run in progress for each database: a call made while one runs gets that run's result. */
+const running = new WeakMap<GritDb, Promise<UploadOutcome>>()
+
+export function maybeUpload(db: GritDb, opts: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
+  const current = running.get(db)
+  if (current) return current
+  const run = upload(db, opts)
+    .catch((): UploadOutcome => 'failed')
+    .finally(() => running.delete(db))
+  running.set(db, run)
+  return run
+}
+
+/** The run in progress for `db`, if any (for tests, and for callers that must wait for it). */
+export function uploadInFlight(db: GritDb): Promise<UploadOutcome> | null {
+  return running.get(db) ?? null
+}
+
+async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: number }): Promise<UploadOutcome> {
+  if (cloudDisabled()) return 'disabled'
+  if (!(await readCloudState(db)).on) return 'off'
+  const state = await ensureCode(db)
+  const keys = await deriveKeys(state.code!)
+  const device = state.device!
+  const markPending = () => writeCloudState(db, { pendingSince: state.pendingSince ?? nowMs })
+
+  // A restored phone claims the code first, so its upload is not refused as another phone's.
+  if (state.takeoverPending) {
+    const claimed = await takeOver(keys, device)
+    if (!claimed.ok) {
+      await markPending()
+      if (claimed.error === 'UPDATE_GRIT') {
+        await writeCloudState(db, { updateNeeded: true })
+        return 'updateNeeded'
+      }
+      return 'failed'
+    }
+    await writeCloudState(db, { takeoverPending: false })
+  }
+
+  if (await isNewUser(db)) return 'empty'
+
+  const file = await exportBackup(db, nowMs)
+  const hash = await contentHash(encodeBackup({ ...file, exportedAt: 0 }))
+  if (hash === state.lastHash) {
+    await writeCloudState(db, { pendingSince: null })
+    return 'unchanged'
+  }
+
+  await markPending()
+  if (!grit.cloudUploadNow(force, state.lastAttemptAt, nowMs)) return 'throttled'
+
+  await writeCloudState(db, { lastAttemptAt: nowMs })
+  const answer = await uploadCopy(keys, device, await seal(keys, encodeBackup(file)))
+  if (answer.ok) {
+    await writeCloudState(db, { lastHash: hash, lastSuccessAt: answer.value.savedAt, pendingSince: null, updateNeeded: false })
+    return 'uploaded'
+  }
+  switch (answer.error) {
+    case 'TAKEN_OVER':
+      await startNewCode(db, nowMs, true)
+      return 'takenOver'
+    case 'UPDATE_GRIT':
+      await writeCloudState(db, { updateNeeded: true })
+      return 'updateNeeded'
+    default:
+      return 'failed'
+  }
+}
