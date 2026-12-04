@@ -135,15 +135,40 @@ class CloudControls(
         if (!deleteFromServer) return SwitchResult.OK
         // An upload under way would put a copy back straight after the delete.
         while (true) (service.uploadInFlight() ?: break).join()
-        val code = store.ensureCode().code!!
-        val deleted = api.deleteAll(CloudCrypto.deriveKeys(code))
-        // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete.
-        if (deleted is CloudResult.Failed && deleted.error != CloudError.NOT_FOUND) {
+        // Read after that upload: it may have changed the code.
+        val state = store.ensureCode()
+        val keys = CloudCrypto.deriveKeys(state.code!!)
+        val device = state.device!!
+        val nothingLeft = suspend { store.update { it.copy(lastHash = null, lastSuccessAt = null, pendingSince = null) } }
+        val backOn = suspend {
             store.update { it.copy(on = true) }
-            return SwitchResult.UNREACHABLE
+            SwitchResult.UNREACHABLE
         }
+        // A phone that restored with the code and has not claimed it yet claims it first: the server lets only the phone
+        // that holds the backup delete it, and the phone it came from would then lose its code for nothing.
+        if (state.takeoverPending) {
+            val claimed = api.takeOver(keys, device)
+            // NOT_FOUND: the backup is already gone, so there is nothing to delete.
+            if (claimed is CloudResult.Failed && claimed.error != CloudError.NOT_FOUND) return backOn()
+            store.update { it.copy(takeoverPending = false) }
+            if (claimed is CloudResult.Failed) {
+                nothingLeft()
+                return SwitchResult.OK
+            }
+        }
+        val deleted = api.deleteAll(keys, device)
+        if (deleted is CloudResult.Failed && deleted.error == CloudError.TAKEN_OVER) {
+            // Another phone took the code over: its backup stays, and nothing of this phone's is on the server. This
+            // phone gets a new code, shown at a later launch, as when an upload is refused. The switch stays off.
+            store.startNewCode(nowMs, takenOver = true)
+            nothingLeft()
+            return SwitchResult.OK
+        }
+        // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete. Anything else: the copies
+        // may still be there, so the switch goes back on.
+        if (deleted is CloudResult.Failed && deleted.error != CloudError.NOT_FOUND) return backOn()
         // Nothing is left on the server: turned back on, the log goes up again rather than count as unchanged.
-        store.update { it.copy(lastHash = null, lastSuccessAt = null, pendingSince = null) }
+        nothingLeft()
         return SwitchResult.OK
     }
 

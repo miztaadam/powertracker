@@ -39,7 +39,7 @@ const OPS: { name: string; run: () => Promise<CloudResult<unknown>>; ok: () => R
     ok: () => new Response(ENVELOPE, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } }),
   },
   { name: 'takeover', run: () => takeOver(keys, DEVICE), ok: () => json(200, {}) },
-  { name: 'delete', run: () => deleteAll(keys), ok: () => json(200, {}) },
+  { name: 'delete', run: () => deleteAll(keys, DEVICE), ok: () => json(200, {}) },
 ]
 
 describe('cloud api', () => {
@@ -64,7 +64,7 @@ describe('cloud api', () => {
     expect((await downloadCopy(keys, '2026-11-30')).ok).toBe(true)
     expect((await downloadCopy(keys, null)).ok).toBe(true)
     expect((await takeOver(keys, DEVICE)).ok).toBe(true)
-    expect((await deleteAll(keys)).ok).toBe(true)
+    expect((await deleteAll(keys, DEVICE)).ok).toBe(true)
     expect(ops.map((c) => c.url)).toEqual(['/api/backup/list', '/api/backup/download', '/api/backup/download', '/api/backup/takeover', '/api/backup/delete'])
     for (const { url, init } of ops) {
       expect(url).not.toContain(keys.backupId)
@@ -78,6 +78,8 @@ describe('cloud api', () => {
     expect(new Headers(ops[1]!.init.headers).get('X-Grit-Copy')).toBe('2026-11-30')
     expect(new Headers(ops[2]!.init.headers).has('X-Grit-Copy')).toBe(false)
     expect(new Headers(ops[3]!.init.headers).get('X-Grit-Device')).toBe(DEVICE)
+    // Delete names the device too: only the phone that holds the backup may delete it.
+    expect(new Headers(ops[4]!.init.headers).get('X-Grit-Device')).toBe(DEVICE)
   })
 
   it('api_mapsStatuses', async () => {
@@ -116,7 +118,7 @@ describe('cloud api', () => {
       [() => listCopies(keys), { copies: [{ day: 'today', savedAt: 5, size: 32 }] }],
       [() => takeOver(keys, DEVICE), []],
       [() => takeOver(keys, DEVICE), null],
-      [() => deleteAll(keys), 'ok'],
+      [() => deleteAll(keys, DEVICE), 'ok'],
     ]
     for (const [run, body] of wrong) {
       stubFetch(() => json(200, body))

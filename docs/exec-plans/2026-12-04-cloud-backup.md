@@ -89,7 +89,7 @@
 | `X-Grit-Api` | all | `1` |
 | `X-Grit-Id` | all | `backupId` |
 | `X-Grit-Key` | all | `writeKey` |
-| `X-Grit-Device` | `upload`, `takeover` | device id |
+| `X-Grit-Device` | `upload`, `takeover`, `delete` | device id |
 | `X-Grit-Copy` | `download`, optional | a copy's `day`; absent means the newest |
 
 | Answer | Status and body |
@@ -98,9 +98,9 @@
 | list OK | `200 {"copies":[{"day":"2026-12-01","savedAt":<ms>,"size":<bytes>}]}`, newest first |
 | download OK | `200`, the envelope bytes |
 | takeover OK | `200 {}`; makes the device header the current device |
-| delete OK | `200 {}`; deletes the manifest and every copy |
+| delete OK | `200 {}`; deletes the manifest and every copy. Only from the current device. |
 | unknown id, or wrong key | `404 {"error":"NOT_FOUND"}` (the same answer for both). An upload to an unknown id creates it instead. |
-| upload from a device that is not current | `409 {"error":"TAKEN_OVER"}` |
+| upload or delete from a device that is not current | `409 {"error":"TAKEN_OVER"}`; a delete then deletes nothing |
 | `X-Grit-Api` missing or not `1` | `426 {"error":"UPDATE_GRIT"}` |
 | body over 2 MB | `413 {"error":"TOO_LARGE"}` |
 | over 12 uploads an hour for this id, or a new id past 50 new ids today | `429 {"error":"RATE_LIMITED"}` |
@@ -161,7 +161,7 @@ Then request a forced run without waiting for it.
 
 - **Launch order.** Lock first. Then the code screen, when the seam allows it and `on && !screenSeen` (after `ensureCode`). Then the guide gate's decision, which waits until the code dialog has closed or a cloud restore has run.
 - **The upload triggers:** the app opening with the lock open (`force: false`), the app going to the background (`force: false`; web `visibilitychange` to hidden, Android the daily periodic work), a finished session (`force: true`), and `Try now` (`force: true`).
-- **The switch.** Turning it off asks the switch-off dialog. `Delete them` calls `deleteAll`; if that is `UNREACHABLE`, the switch stays on and the snackbar shows the "Couldn't reach the backup…" line. Turning it on sets `on`, then `pendingSince ??= now`, then `maybeUpload({force: true})`.
+- **The switch.** Turning it off asks the switch-off dialog. `Delete them` calls `deleteAll` with this phone's device id; if that is `UNREACHABLE`, the switch stays on and the snackbar shows the "Couldn't reach the backup…" line. A phone with `takeoverPending` sends the takeover claim first, then deletes; a claim answering `NOT_FOUND` means there is nothing to delete (done, `takeoverPending` cleared). A delete answering `TAKEN_OVER` is done too: nothing of this phone's is on the server, so it takes the taken-over path (a new code, `takenOver`, shown at a later launch, no dialog in use), shows no line, and the switch stays off. Turning it on sets `on`, then `pendingSince ??= now`, then `maybeUpload({force: true})`.
 - **The restore dialog** steps through:
   1. the `Recovery code` field and `Find backup`;
   2. the summary;

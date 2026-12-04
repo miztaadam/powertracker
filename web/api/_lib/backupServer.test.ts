@@ -220,12 +220,41 @@ describe('handleBackup', () => {
     await upload(store, T0, envelope(1))
     await upload(store, T0 + DAY, envelope(2))
     await call(store, 'upload', headers({ 'X-Grit-Id': idOf(2), 'X-Grit-Key': keyOf(2), 'X-Grit-Device': PHONE }), T0, envelope(3))
-    const response = await call(store, 'delete', headers(), T0 + DAY)
+    const response = await call(store, 'delete', headers({ 'X-Grit-Device': PHONE }), T0 + DAY)
     expect(response.status).toBe(200)
     expect(await response.text()).toBe('{}')
     expect(store.paths().filter((p) => p.includes(ID))).toEqual([])
     expect(store.paths().some((p) => p.includes(idOf(2)))).toBe(true)
     expect((await call(store, 'list', headers(), T0 + DAY)).status).toBe(404)
+  })
+
+  it('delete_fromAPhoneTakenOver_409_deletesNothing', async () => {
+    const store = memoryStore()
+    await upload(store, T0, envelope(1))
+    expect((await call(store, 'takeover', headers({ 'X-Grit-Device': OTHER }), T0 + 1)).status).toBe(200)
+    const before = store.paths()
+    // The old phone turns its backup off and deletes: the live phone's backup stays.
+    const fromOld = await call(store, 'delete', headers({ 'X-Grit-Device': PHONE }), T0 + 2)
+    expect(fromOld.status).toBe(409)
+    expect(await fromOld.text()).toBe('{"error":"TAKEN_OVER"}')
+    expect(fromOld.headers.get('Cache-Control')).toBe('no-store')
+    expect(store.paths()).toEqual(before)
+    expect((await listCopies(store, T0 + 2)).status).toBe(200)
+    // The phone that holds it now deletes it.
+    const fromNew = await call(store, 'delete', headers({ 'X-Grit-Device': OTHER }), T0 + 3)
+    expect(fromNew.status).toBe(200)
+    expect(await fromNew.text()).toBe('{}')
+    expect(store.paths().filter((p) => p.includes(ID))).toEqual([])
+  })
+
+  it('delete_noDevice_400_deletesNothing', async () => {
+    const store = memoryStore()
+    await upload(store, T0, envelope(1))
+    const before = store.paths()
+    const response = await call(store, 'delete', headers(), T0 + 1)
+    expect(response.status).toBe(400)
+    expect(await response.text()).toBe('{"error":"BAD_REQUEST"}')
+    expect(store.paths()).toEqual(before)
   })
 
   it('apiVersionMissing_426', async () => {
@@ -296,6 +325,8 @@ describe('handleBackup', () => {
       ['upload', { 'X-Grit-Device': 'phone a' }],
       ['upload', { 'X-Grit-Device': '../x' }],
       ['takeover', { 'X-Grit-Device': undefined }],
+      ['delete', { 'X-Grit-Device': undefined }],
+      ['delete', { 'X-Grit-Device': 'phone a' }],
       ['download', { 'X-Grit-Copy': '2026-12-4' }],
       ['download', { 'X-Grit-Copy': '../manifest' }],
       ['download', { 'X-Grit-Copy': '' }],
@@ -331,7 +362,7 @@ describe('handleBackup', () => {
       await call(store, 'list', headers({ 'X-Grit-Id': 'x' }), T0),
       await upload(store, T0, new Uint8Array(2 * 1024 * 1024 + 1)),
       await call(store, 'takeover', headers({ 'X-Grit-Device': PHONE }), T0),
-      await call(store, 'delete', headers(), T0),
+      await call(store, 'delete', headers({ 'X-Grit-Device': PHONE }), T0),
       await call(store, 'list', headers(), T0),
     ]
     expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 404, 409, 426, 400, 413, 200, 200, 404])
@@ -345,7 +376,7 @@ describe('handleBackup', () => {
     await upload(store, T0 + 1, envelope(2, 2), {}, 'preview/')
     expect((await listCopies(store, T0 + 1, {}, 'prod/')).body.copies).toEqual([{ day: '2026-12-04', savedAt: T0, size: 33 }])
     expect((await listCopies(store, T0 + 1, {}, 'preview/')).body.copies).toEqual([{ day: '2026-12-04', savedAt: T0 + 1, size: 34 }])
-    await call(store, 'delete', headers(), T0 + 2, undefined, 'preview/')
+    await call(store, 'delete', headers({ 'X-Grit-Device': PHONE }), T0 + 2, undefined, 'preview/')
     expect((await listCopies(store, T0 + 2, {}, 'prod/')).status).toBe(200)
     expect(store.paths().filter((p) => p.startsWith('preview/b/'))).toEqual([])
     expect(store.paths().filter((p) => p.startsWith('prod/b/'))).toHaveLength(2)

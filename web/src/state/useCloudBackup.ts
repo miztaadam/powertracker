@@ -1,8 +1,8 @@
 import { liveQuery } from 'dexie'
 import { useCallback, useEffect, useState } from 'react'
-import { deleteAll } from '../cloud/api'
+import { deleteAll, takeOver } from '../cloud/api'
 import { deriveKeys } from '../cloud/crypto'
-import { cloudDisabled, ensureCode, readCloudState, writeCloudState, type CloudState } from '../cloud/state'
+import { cloudDisabled, ensureCode, readCloudState, startNewCode, writeCloudState, type CloudState } from '../cloud/state'
 import { maybeUpload, uploadInFlight, type UploadOutcome } from '../cloud/uploader'
 import type { GritDb } from '../db/db'
 import { grit } from '../domain'
@@ -83,16 +83,39 @@ export function useCloudBackup(db: GritDb, now: () => number = Date.now): CloudB
       if (!deleteFromServer) return 'ok'
       // An upload already under way would put a copy back straight after the delete: let it finish first.
       while (uploadInFlight(db)) await uploadInFlight(db)?.catch(() => undefined)
-      const { code } = await ensureCode(db)
-      const deleted = await deleteAll(await deriveKeys(code!))
+      // Read after that upload: it may have changed the code.
+      const { code, device, takeoverPending } = await ensureCode(db)
+      const keys = await deriveKeys(code!)
+      const nothingLeft = () => writeCloudState(db, { lastHash: null, lastSuccessAt: null, pendingSince: null })
+      const backOn = async () => {
+        await writeCloudState(db, { on: true })
+        return 'unreachable' as const
+      }
+      // A phone that restored with the code and has not claimed it yet claims it first: the server lets only the phone
+      // that holds the backup delete it, and the phone it came from would then lose its code for nothing.
+      if (takeoverPending) {
+        const claimed = await takeOver(keys, device!)
+        // NOT_FOUND: the backup is already gone, so there is nothing to delete.
+        if (!claimed.ok && claimed.error !== 'NOT_FOUND') return backOn()
+        await writeCloudState(db, { takeoverPending: false })
+        if (!claimed.ok) {
+          await nothingLeft()
+          return 'ok'
+        }
+      }
+      const deleted = await deleteAll(keys, device!)
+      if (!deleted.ok && deleted.error === 'TAKEN_OVER') {
+        // Another phone took the code over: its backup stays, and nothing of this phone's is on the server. This phone
+        // gets a new code, shown at a later launch, as when an upload is refused. The switch stays off.
+        await startNewCode(db, now(), true)
+        await nothingLeft()
+        return 'ok'
+      }
       // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete. Anything else: the copies
       // may still be there, so the switch goes back on.
-      if (!deleted.ok && deleted.error !== 'NOT_FOUND') {
-        await writeCloudState(db, { on: true })
-        return 'unreachable'
-      }
+      if (!deleted.ok && deleted.error !== 'NOT_FOUND') return backOn()
       // Nothing is left on the server: turned back on, the log goes up again rather than count as unchanged.
-      await writeCloudState(db, { lastHash: null, lastSuccessAt: null, pendingSince: null })
+      await nothingLeft()
       return 'ok'
     },
     [db, now],

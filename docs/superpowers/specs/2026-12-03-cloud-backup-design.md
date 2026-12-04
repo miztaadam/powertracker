@@ -171,7 +171,9 @@ Android gains the same card (it has no reminder today).
     copies of the 10 most recent days that had an upload, one per day (a later upload the same day replaces that day's copy).
   - **List copies** and **download a copy** (id, write key).
   - **Take over** (id, write key, new device id): makes the new phone the current one. Used by restore.
-  - **Delete all** (id, write key): used by "Delete them".
+  - **Delete all** (id, write key, device id): used by "Delete them". Only the current device may delete; from any
+    other the answer is "taken over" and nothing is deleted, so a phone whose code was taken over cannot wipe the live
+    phone's backup. A restored phone that has not yet claimed the code claims it first, then deletes.
 - Limits: refuse uploads over 2 MB *(builder may tune; today's sample backup is ~23 KB)*; limit uploads per id
   (for example 12 an hour) and new ids per caller (for example 5 a day), with the Vercel Firewall's rate limiting
   or in the function. Answers never reveal whether an id exists to a caller without its write key beyond what

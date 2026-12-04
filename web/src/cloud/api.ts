@@ -113,8 +113,11 @@ export async function takeOver(keys: CloudKeys, deviceId: string): Promise<Cloud
   return result.ok ? { ok: true, value: undefined } : result
 }
 
-/** Deletes the backup and every copy from the server. */
-export async function deleteAll(keys: CloudKeys): Promise<CloudResult<void>> {
-  const result = await request('delete', keys, {}, undefined, emptyAnswer)
+/**
+ * Deletes the backup and every copy from the server. Only the device that uploads under these keys may: from any other
+ * the answer is TAKEN_OVER, and nothing is deleted.
+ */
+export async function deleteAll(keys: CloudKeys, deviceId: string): Promise<CloudResult<void>> {
+  const result = await request('delete', keys, { 'X-Grit-Device': deviceId }, undefined, emptyAnswer)
   return result.ok ? { ok: true, value: undefined } : result
 }

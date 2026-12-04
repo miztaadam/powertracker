@@ -61,8 +61,12 @@ class CloudApi(
     suspend fun takeOver(keys: CloudKeys, deviceId: String): CloudResult<Unit> =
         request("takeover", keys, mapOf("X-Grit-Device" to deviceId), null, ::emptyAnswer)
 
-    /** Deletes the backup and every copy from the server. */
-    suspend fun deleteAll(keys: CloudKeys): CloudResult<Unit> = request("delete", keys, emptyMap(), null, ::emptyAnswer)
+    /**
+     * Deletes the backup and every copy from the server. Only the device that uploads under these keys may: from any
+     * other the answer is TAKEN_OVER, and nothing is deleted.
+     */
+    suspend fun deleteAll(keys: CloudKeys, deviceId: String): CloudResult<Unit> =
+        request("delete", keys, mapOf("X-Grit-Device" to deviceId), null, ::emptyAnswer)
 
     /**
      * Sends one request and reads its answer. [read] turns a 200's answer into the value, or null when it is not the

@@ -579,6 +579,79 @@ class CloudScreensTest {
         assertFalse(state().on)
     }
 
+    /**
+     * Delete them on a phone whose code another phone has taken over: the server refuses, the other phone's backup stays,
+     * and for this phone that is done (nothing of its own is on the server). It takes the taken-over path: a new code,
+     * its screen at a later launch, no line on Settings, and the switch stays off.
+     */
+    @Test
+    fun switchOffDelete_takenOver_keepsTheLiveBackup_newCode() {
+        addSession("2026-11-11")
+        runBlocking { store.ensureCode() }
+        assertEquals(UploadOutcome.UPLOADED, runBlocking { service.maybeUpload(true, now) })
+        val before = state()
+        val keys = CloudCrypto.deriveKeys(before.code!!)
+        assertTrue(runBlocking { server.api().takeOver(keys, "the-other-phone") } is com.powertracker.data.cloud.CloudResult.Ok)
+        server.calls.clear()
+
+        assertEquals(SwitchResult.OK, runBlocking { cloud.setOn(false, true, now).await() })
+        assertEquals(listOf("delete"), server.ops())
+        assertEquals(before.device, server.calls.single().device)
+        assertTrue(runBlocking { server.api().list(keys) } is com.powertracker.data.cloud.CloudResult.Ok)
+        val after = state()
+        assertFalse(after.on)
+        assertNotEquals(before.code, after.code)
+        assertTrue(after.takenOver)
+        assertFalse(after.screenSeen)
+        assertNull(after.lastHash)
+        assertNull(after.lastSuccessAt)
+        // No 7-day card later for a phone whose switch is off and which has nothing on the server.
+        assertNull(after.pendingSince)
+
+        // On Settings: the switch is off and nothing says the server could not be reached.
+        settingsScreen()
+        switch().assertIsOff()
+        assertFalse(shown(CLOUD_UNREACHABLE))
+    }
+
+    /** A phone that restored with a code and has not claimed it yet claims it, then deletes: the backup is gone. */
+    @Test
+    fun switchOffDelete_restoredNotYetClaimed_claimsThenDeletes() {
+        val theirs = phones.phone()
+        runBlocking {
+            theirs.addSession("2026-11-11")
+            assertEquals(UploadOutcome.UPLOADED, theirs.cloud.maybeUpload(true, now))
+        }
+        val code = runBlocking { theirs.state() }.code!!
+        val device = runBlocking { store.ensureCode() }.device
+        write { it.copy(code = code, takeoverPending = true) }
+        server.calls.clear()
+
+        assertEquals(SwitchResult.OK, runBlocking { cloud.setOn(false, true, now).await() })
+        assertEquals(listOf("takeover" to device, "delete" to device), server.calls.map { it.op to it.device })
+        assertEquals(
+            com.powertracker.data.cloud.CloudResult.Failed(com.powertracker.data.cloud.CloudError.NOT_FOUND),
+            runBlocking { server.api().list(CloudCrypto.deriveKeys(code)) },
+        )
+        assertFalse(state().on)
+        assertFalse(state().takeoverPending)
+        assertEquals(code, state().code)
+
+        // The backup already gone: the claim finds nothing, and there is nothing to delete.
+        write { it.copy(on = true, takeoverPending = true) }
+        server.calls.clear()
+        assertEquals(SwitchResult.OK, runBlocking { cloud.setOn(false, true, now).await() })
+        assertEquals(listOf("takeover"), server.ops())
+        assertFalse(state().takeoverPending)
+
+        // A claim that cannot be sent: the switch goes back on.
+        write { it.copy(on = true, takeoverPending = true) }
+        server.up = false
+        assertEquals(SwitchResult.UNREACHABLE, runBlocking { cloud.setOn(false, true, now).await() })
+        assertTrue(state().on)
+        assertTrue(state().takeoverPending)
+    }
+
     // ---- Today ----
 
     @Test

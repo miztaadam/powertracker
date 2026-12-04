@@ -125,7 +125,7 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
   const key = headers.get('X-Grit-Key') ?? ''
   const device = headers.get('X-Grit-Device')
   const copyDay = headers.get('X-Grit-Copy')
-  const needsDevice = op === 'upload' || op === 'takeover'
+  const needsDevice = op === 'upload' || op === 'takeover' || op === 'delete'
   if (
     !ID_PATTERN.test(id) ||
     !isWriteKey(key) ||
@@ -177,6 +177,8 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
       await store.putBytes(manifestPath(prefix, id), encode({ ...manifest, device } satisfies Manifest))
       return answer(200, {})
     case 'delete': {
+      // Only the phone that uploads under the code deletes it: a phone it was taken from would wipe the live backup.
+      if (manifest.device !== device) return error(409, 'TAKEN_OVER')
       const paths = await store.list(backupDir(prefix, id))
       for (let i = 0; i < paths.length; i += 100) await store.delete(paths.slice(i, i + 100))
       return answer(200, {})

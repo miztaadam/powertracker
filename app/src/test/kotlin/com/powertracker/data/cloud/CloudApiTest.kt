@@ -59,7 +59,7 @@ class CloudApiTest {
         Triple("list", { api.list(keys) }, { json(200, """{"copies":[{"day":"2026-12-01","savedAt":5,"size":32}]}""") }),
         Triple("download", { api.download(keys, null) }, { FakeBackupServer.Answer(200, "application/octet-stream", envelope) }),
         Triple("takeover", { api.takeOver(keys, device) }, { json(200, "{}") }),
-        Triple("delete", { api.deleteAll(keys) }, { json(200, "{}") }),
+        Triple("delete", { api.deleteAll(keys, device) }, { json(200, "{}") }),
     )
 
     @Test
@@ -83,7 +83,7 @@ class CloudApiTest {
         assertTrue(api.download(keys, "2026-11-30") is CloudResult.Ok)
         assertTrue(api.download(keys, null) is CloudResult.Ok)
         assertTrue(api.takeOver(keys, device) is CloudResult.Ok)
-        assertTrue(api.deleteAll(keys) is CloudResult.Ok)
+        assertTrue(api.deleteAll(keys, device) is CloudResult.Ok)
         assertEquals(
             listOf("/api/backup/list", "/api/backup/download", "/api/backup/download", "/api/backup/takeover", "/api/backup/delete"),
             seen.map { it.path },
@@ -98,6 +98,8 @@ class CloudApiTest {
         }
         assertEquals("2026-11-30", seen[1].headers["x-grit-copy"])
         assertNull(seen[2].headers["x-grit-copy"])
+        // Delete names the device too: only the phone that holds the backup may delete it.
+        assertEquals(device, seen[4].headers["x-grit-device"])
         assertEquals(device, seen[3].headers["x-grit-device"])
     }
 
@@ -140,7 +142,7 @@ class CloudApiTest {
             call { api.list(keys) } to "{not json",
             call { api.takeOver(keys, device) } to "[]",
             call { api.takeOver(keys, device) } to "null",
-            call { api.deleteAll(keys) } to "\"ok\"",
+            call { api.deleteAll(keys, device) } to "\"ok\"",
         )
         for ((run, body) in wrong) {
             answer = { json(200, body) }
@@ -181,7 +183,7 @@ class CloudApiTest {
             { it.list(keys) },
             { it.download(keys, null) },
             { it.takeOver(keys, device) },
-            { it.deleteAll(keys) },
+            { it.deleteAll(keys, device) },
         )) {
             assertEquals(CloudResult.Failed(CloudError.UNREACHABLE), run(failing))
             // A request that hangs is given up after 20 seconds, and a redirect is never followed (it would carry the

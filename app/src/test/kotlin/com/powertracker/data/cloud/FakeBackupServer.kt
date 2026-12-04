@@ -106,7 +106,7 @@ class FakeBackupServer : AutoCloseable {
         val key = h.getFirst("X-Grit-Key") ?: ""
         val device = h.getFirst("X-Grit-Device")
         val copyDay = h.getFirst("X-Grit-Copy")
-        val needsDevice = op == "upload" || op == "takeover"
+        val needsDevice = op == "upload" || op == "takeover" || op == "delete"
         if (!ID.matches(id) || !isWriteKey(key) ||
             (needsDevice && (device == null || !DEVICE.matches(device))) ||
             (op == "download" && copyDay != null && !DAY.matches(copyDay))
@@ -144,6 +144,8 @@ class FakeBackupServer : AutoCloseable {
                 json(200, "{}")
             }
             else -> { // delete
+                // Only the phone that uploads under the code deletes it.
+                if (manifest.device != device) return error(409, "TAKEN_OVER")
                 manifests.remove(id)
                 blobs.keys.removeIf { it.startsWith("$id/") }
                 json(200, "{}")
