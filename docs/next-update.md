@@ -184,7 +184,7 @@ Asked for by the owner on 2026-11-30, passing on a user's request: "being able t
 - **Not checked:** a real iPhone or Android phone, real Safari, a screen reader, and an installed 1.29 updating to 1.30 on a phone. GitHub Actions CI run `46916494167` on `main` started on push.
 
 
-## 1.31 (built and checked 2026-12-04, not yet published, branch `ccr-2f9842b5-owq43n`): cloud backup with a recovery code (both apps)
+## 1.31 (published 2026-12-04, from branch `ccr-2f9842b5-owq43n`): cloud backup with a recovery code (both apps)
 
 Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/specs/2026-12-03-cloud-backup-design.md). Plan: [`docs/exec-plans/2026-12-04-cloud-backup.md`](exec-plans/2026-12-04-cloud-backup.md).
 
@@ -246,6 +246,14 @@ Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/s
 - **Restoring into the Android app itself is not checked on a phone** (no spare phone, and a check must never replace a real log). The shared test vectors (`web/src/backup/__fixtures__/cloud-vectors.json`) are what show that the two apps make and read the same encrypted bytes.
 
 **Phone checks for this release:** README item 10 (the code screen, "Last saved" on each real app), and in `docs/manual-checks.md` four new checks: a throwaway Safari tab makes a backup, a Chrome Incognito tab on Android restores it (always Incognito: a normal Chrome tab shares its log with Grit installed from Chrome), the Safari tab then shows the takeover and a new code, and on the real apps only the non-destructive checks (the code screen appears once, "Last saved", the switch off with **Keep them** stops uploads, a workout finished with no signal goes up later). Never restore a cloud backup into a real app.
+
+**Published 2026-12-04 (owner: "publish"), on `main` as `bd0766a`** (a `--no-ff` merge of `ccr-2f9842b5-owq43n` at `065bc8e` onto `main`'s `2070d86`; its tree is identical to `065bc8e`).
+- **A CI failure found before the push:** the first CI run on the branch (run started by hand) failed one Android test, `CloudScreensTest.appShellRestoreFromIt_opensTheRestore`: it read the code screen's "seen" mark before the background write had finished, on CI's slower machine. The app was right; the test (and `appShellCodeScreenBeforeTheGuide`, which had the same gap) now waits for the write (`065bc8e`). CI then passed in full on `065bc8e`: domain and app unit tests, and the web unit and browser tests.
+- **All checks on the merged result, one at a time on this cloud VM, before the push:** `:domain:allTests` (rerun forced) passed; `:app:testDebugUnitTest` (rerun forced) **1,312 tests, 1 skipped, 0 failed**; `:domain:checkWebDomain` passed; `npm ci`; `npm run lint` 0 issues; typecheck clean; `npm test` passed; `npm run build` clean; full iPhone browser pass **559 passed, 12 skipped, 0 failed**; Android-UA pass (the 18 specs in CI's list) **287 passed, 12 skipped, 0 failed**; timing checks **6 of 6 passed** (mode switch cold Pump drew 76 frames; the floor is 63); `:app:assembleRelease` passed.
+- **The live site, checked after the push (`https://grit-jet.vercel.app/`):** `/` names `assets/index-CPwMe296.js`, which holds `"1.31.0"`; `/sw.js` lists that file and is served with `cache-control: no-cache`.
+- **The live backup server:** a `POST` to `/api/backup/list` with no headers answers **426** `{"error":"UPDATE_GRIT"}` as `application/json`; `/api/backup-cleanup` without the secret answers **401** `{"error":"UNAUTHORIZED"}`, so the clean-up function is deployed in production and guarded.
+- **Not yet confirmed:** that Vercel lists the cron job (Settings, Cron Jobs: `/api/backup-cleanup` at `17 3 * * *`); neither the Vercel tools here nor the API showed cron jobs. And that the first real backup lands under `prod/b/` (it needs a real app with backup on). Both are for the owner, or the next session, to check.
+- **Android:** `./gradlew :app:assembleRelease` wrote `app/build/outputs/apk/release/app-release-unsigned.apk` (3.7 MB, 3,695,693 bytes; `versionName` `1.31`, `versionCode` `51`; unsigned, as always). No app-store upload is set up.
 
 **Release steps added for this release (after publish):**
 - **The daily clean-up's registration:** Vercel registers cron jobs for production deployments only. After the push to `main`, check in the Vercel project (Settings, Cron Jobs) that `/api/backup-cleanup` is listed at `17 3 * * *`.
