@@ -340,8 +340,8 @@ class CloudScreensTest {
         click(SAVED_IT)
         compose.waitUntil(5_000) { tagged("guide") }
         assertFalse(shown(CODE_TITLE))
-        val s = state()
-        assertTrue(s.codeSaved && s.screenSeen)
+        // The marks are written in the background as the screen closes: wait for them.
+        awaitState { it.codeSaved && it.screenSeen }
     }
 
     @Test
@@ -351,7 +351,8 @@ class CloudScreensTest {
         click(RESTORE_FROM_IT)
         awaitShown(FIND_BACKUP)
         assertFalse(shown(CODE_TITLE))
-        assertTrue(state().screenSeen)
+        // Written in the background as the code screen closes: wait for it.
+        awaitState { it.screenSeen }
         assertFalse(tagged("guide"))
         // Cancelled: the guide's gate decides, and this new user is shown the guide.
         click("Cancel")
