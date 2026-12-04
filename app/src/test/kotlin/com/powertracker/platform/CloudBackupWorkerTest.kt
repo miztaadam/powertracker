@@ -52,20 +52,25 @@ class CloudBackupWorkerTest {
     }
 
     @Test
-    fun schedulerQueuesUniqueWorkOnTheNetwork() {
+    fun schedulerKeepsForcedRequestBesideUnforced() {
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
         )
         val scheduler = WorkManagerCloudScheduler(context)
         scheduler.request(force = false)
-        scheduler.request(force = true) // kept out: the one queued already runs (KEEP)
+        scheduler.request(force = false) // kept out: the one queued already uploads the log (KEEP)
+        scheduler.request(force = true) // not dropped for the unforced one, which the hourly throttle may stop
+        scheduler.request(force = true) // kept out: the forced one queued already covers it
         scheduler.scheduleDaily()
         val work = WorkManager.getInstance(context)
 
         val once = work.getWorkInfosForUniqueWork(CloudBackupWorker.UNIQUE_WORK).get().single()
         assertEquals(WorkInfo.State.ENQUEUED, once.state) // waiting for a network
         assertEquals(NetworkType.CONNECTED, once.constraints.requiredNetworkType)
+        val forced = work.getWorkInfosForUniqueWork(CloudBackupWorker.FORCED_WORK).get().single()
+        assertEquals(WorkInfo.State.ENQUEUED, forced.state)
+        assertEquals(NetworkType.CONNECTED, forced.constraints.requiredNetworkType)
 
         val daily = work.getWorkInfosForUniqueWork(CloudBackupWorker.DAILY_WORK).get().single()
         assertEquals(WorkInfo.State.ENQUEUED, daily.state)

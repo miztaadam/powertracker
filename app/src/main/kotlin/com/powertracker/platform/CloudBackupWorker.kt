@@ -30,14 +30,20 @@ fun interface CloudScheduler {
 class WorkManagerCloudScheduler(context: Context) : CloudScheduler {
     private val work = WorkManager.getInstance(context.applicationContext)
 
-    /** A request while one is queued or running is dropped ([ExistingWorkPolicy.KEEP]): that one uploads the log. */
+    /**
+     * Unforced and forced requests are queued under names of their own, each [ExistingWorkPolicy.KEEP]: a request while
+     * one of its kind is queued or running is dropped, as that one uploads the log, but a forced request (a finished
+     * session) is never dropped for an unforced one that the hourly throttle may stop. Should both run at once, the
+     * service's single-flight runs the forced one after the other. A forced job's retries stay forced.
+     */
     override fun request(force: Boolean) {
         val request = OneTimeWorkRequestBuilder<CloudBackupWorker>()
             .setConstraints(ONLINE)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .setInputData(workDataOf(CloudBackupWorker.FORCE to force))
             .build()
-        work.enqueueUniqueWork(CloudBackupWorker.UNIQUE_WORK, ExistingWorkPolicy.KEEP, request)
+        val name = if (force) CloudBackupWorker.FORCED_WORK else CloudBackupWorker.UNIQUE_WORK
+        work.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request)
     }
 
     /** The daily run, which stands in for the web app's upload when it goes to the background. */
@@ -74,6 +80,7 @@ class CloudBackupWorker(
     companion object {
         const val FORCE = "force"
         const val UNIQUE_WORK = "cloud-backup"
+        const val FORCED_WORK = "cloud-backup-forced"
         const val DAILY_WORK = "cloud-backup-daily"
     }
 }
