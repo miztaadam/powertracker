@@ -6,8 +6,8 @@
  * - `grit:guide` 'off' (GUIDE_KEY in src/screens/guide/guideSeen.ts): the guide's first-launch gate stays shut. Every
  *   test starts from an empty database, which is exactly a new user who has not seen the guide.
  * - `grit:cloud` 'off' (CLOUD_KEY in src/cloud/state.ts, 1.31): the cloud backup stays out of the way. No code screen
- *   opens at launch and nothing is sent to `/api/backup/`, which the test server answers with its index.html. Only the
- *   cloud backup's own specs (CLOUD_ON) leave it out.
+ *   opens at launch and nothing is sent to `/api/backup/` (the test server, vite preview, would answer a POST there with
+ *   404 and an empty body). Only the cloud backup's own specs (CLOUD_ON) leave it out.
  */
 
 /** The ports the e2e servers run on (playwright.config.ts). */

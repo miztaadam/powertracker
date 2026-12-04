@@ -78,18 +78,21 @@ export function useCloudBackup(db: GritDb, now: () => number = Date.now): CloudB
         void maybeUpload(db, { force: true, nowMs: now() })
         return 'ok'
       }
-      if (deleteFromServer) {
-        // An upload under way would put a copy back straight after the delete: let it finish first.
-        while (uploadInFlight(db)) await uploadInFlight(db)?.catch(() => undefined)
-        const { code } = await ensureCode(db)
-        const deleted = await deleteAll(await deriveKeys(code!))
-        // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete.
-        if (!deleted.ok && deleted.error !== 'NOT_FOUND') return 'unreachable'
-        // Nothing is left on the server: turned back on, the log goes up again rather than count as unchanged.
-        await writeCloudState(db, { on: false, lastHash: null, lastSuccessAt: null, pendingSince: null })
-        return 'ok'
-      }
+      // Off first, so that no new upload starts.
       await writeCloudState(db, { on: false })
+      if (!deleteFromServer) return 'ok'
+      // An upload already under way would put a copy back straight after the delete: let it finish first.
+      while (uploadInFlight(db)) await uploadInFlight(db)?.catch(() => undefined)
+      const { code } = await ensureCode(db)
+      const deleted = await deleteAll(await deriveKeys(code!))
+      // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete. Anything else: the copies
+      // may still be there, so the switch goes back on.
+      if (!deleted.ok && deleted.error !== 'NOT_FOUND') {
+        await writeCloudState(db, { on: true })
+        return 'unreachable'
+      }
+      // Nothing is left on the server: turned back on, the log goes up again rather than count as unchanged.
+      await writeCloudState(db, { lastHash: null, lastSuccessAt: null, pendingSince: null })
       return 'ok'
     },
     [db, now],

@@ -6,9 +6,9 @@ import { CLOUD_ON } from './storage'
 
 // The cloud backup's screens (1.31), dark and light: the code screen at a first launch, and Settings' Cloud backup
 // section. A fixed code and a fixed last backup, so two runs write the same pictures. A normal run writes them to
-// test-results/screens/; UPDATE_SCREENSHOTS=1 rewrites the committed PNGs in docs/design/screens/ (web-cloud-*,
-// web-settings-cloud-*). The cloud backup is on here only; no request leaves the page (an empty log is never uploaded).
-const outDir = resolve(process.cwd(), process.env.UPDATE_SCREENSHOTS === '1' ? '../docs/design/screens' : 'test-results/screens')
+// test-results/screens/; UPDATE_SCREENSHOTS=1 rewrites the committed PNGs in docs/design/web/screens/ (cloud-code-*,
+// settings-cloud-*). The cloud backup is on here only; no request leaves the page (an empty log is never uploaded).
+const outDir = resolve(process.cwd(), process.env.UPDATE_SCREENSHOTS === '1' ? '../docs/design/web/screens' : 'test-results/screens')
 
 test.use({ storageState: CLOUD_ON, serviceWorkers: 'block' })
 
@@ -60,7 +60,7 @@ for (const scheme of ['dark', 'light'] as const) {
     const dialog = page.getByRole('dialog', { name: 'Your cloud backup is on' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByTestId('cloud-code')).toHaveText('GRIT-7KQ4M-2XD9P-NA3HV-EW8TN-5RB6C')
-    await shoot(page, `web-cloud-code-${scheme}`)
+    await shoot(page, `cloud-code-${scheme}`)
   })
 
   test(`screenshots: Settings, Cloud backup (${scheme})`, async ({ page }) => {
@@ -72,6 +72,6 @@ for (const scheme of ['dark', 'light'] as const) {
     // The section at the top of the screen, with the file backup's under it.
     await page.getByRole('heading', { level: 2, name: 'Cloud backup' }).evaluate((h) => h.scrollIntoView({ block: 'start' }))
     await expect(page.getByRole('heading', { level: 2, name: 'Backup file' })).toBeInViewport()
-    await shoot(page, `web-settings-cloud-${scheme}`)
+    await shoot(page, `settings-cloud-${scheme}`)
   })
 }

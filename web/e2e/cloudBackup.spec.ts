@@ -156,17 +156,23 @@ test('restoreFromCodeOnANewPage_takesOver_oldPageSeesNewCode', async ({ page, br
     await context.close()
   }
 
-  // The old phone's next backup is refused: it makes a new code, and says why. Its own log is untouched.
+  // The old phone's next backup is refused: it makes a new code, and says nothing while the lifter is logging.
   await finishAWorkout(page)
   await expect.poll(() => seen.map((s) => `${s.op} ${s.status}`)).toEqual(['upload 200', 'upload 409'])
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Session saved' })).toBeVisible()
+  expect((await readAllTables(page)).sessions).toHaveLength(7)
+  // The next launch shows the new code, and says why.
+  await page.reload()
   await expect(codeScreen(page)).toBeVisible()
   await expect(codeScreen(page).getByText('Your backup code was used to restore another phone. This phone now backs up with a new code.')).toBeVisible()
   expect(await shownCode(page)).not.toBe(code)
-  expect((await readAllTables(page)).sessions).toHaveLength(7)
 })
 
-test('noServer_staysQuiet', async ({ page }) => {
-  // No route: the test server answers `/api/backup/` itself, with no backup server behind it.
+test('noServer404_staysQuiet', async ({ page }) => {
+  // No route: the test server (vite preview) answers a POST to `/api/backup/` itself, with 404 and an empty body, as
+  // a host with no backup function would. The client reads that as "no backup", and shows nothing.
   const answered: number[] = []
   page.on('response', (response) => {
     if (response.url().includes('/api/backup/')) answered.push(response.status())
@@ -180,9 +186,38 @@ test('noServer_staysQuiet', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText("Your log hasn't been backed up for 7 days.")).toHaveCount(0)
 
+  expect(answered).toEqual([404, 404])
+
   await page.goto('/#/settings')
   await expect(page.getByTestId('cloud-status')).toHaveText('Not saved yet')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('htmlAnswer_staysQuiet', async ({ page }) => {
+  // A host that answers every path with its app page: 200, but HTML, not the backup server's JSON.
+  let answered = 0
+  await page.route('**/api/backup/*', async (route) => {
+    answered++
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html></html>' })
+  })
+  const code = await firstOpen(page)
+  await seedFlatBench(page)
+  await expect.poll(() => answered).toBe(1)
+  await finishAWorkout(page)
+  await expect.poll(() => answered).toBe(2)
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await page.goto('/#/settings')
+  await expect(page.getByTestId('cloud-status')).toHaveText('Not saved yet')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Restoring with a code: the answer is not a backup server's, so it says it could not reach one.
+  await page.getByRole('button', { name: 'Restore from cloud backup' }).click()
+  const restore = page.getByRole('dialog', { name: 'Restore from cloud backup' })
+  await restore.getByRole('textbox', { name: 'Recovery code' }).fill(code)
+  await restore.getByRole('button', { name: 'Find backup' }).click()
+  await expect(restore.getByText("Couldn't reach the backup. Check your connection and try again.")).toBeVisible()
 })
 
 test('failingCardAfter7Days', async ({ page }) => {

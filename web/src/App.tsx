@@ -46,11 +46,8 @@ import { RestFlash } from './ui/components/RestFlash'
 import { TabBar } from './ui/components/TabBar'
 import { ModeSwitchOverlay } from './ui/motion/ModeSwitchOverlay'
 import { useElementHeight } from './ui/useElementHeight'
-import { cloudDisabled, ensureCode } from './cloud/state'
-import { maybeUpload } from './cloud/uploader'
-import { CodeDialog } from './screens/cloud/CodeDialog'
-import { RestoreFromCloudDialog } from './screens/cloud/RestoreFromCloudDialog'
-import { useCloudBackup } from './state/useCloudBackup'
+import { cloudDisabled } from './cloud/state'
+import { CloudLaunch } from './screens/cloud/CloudLaunch'
 import './ui/shell.css'
 import './ui/narrowTabs.css'
 import './ui/narrowDeeper.css'
@@ -276,81 +273,6 @@ const Shell = memo(function Shell({ db, rest, registerSW, firstLaunchGuide, onGu
     </>
   )
 })
-
-/**
- * The cloud backup while Grit is open (1.31), inside the lock, so it starts only once the lock is open. It uploads when
- * the app opens and when the page is hidden (each at most once an hour), and shows the code screen: at launch while the
- * screen has not been seen, then again only for a new code (another phone took this one over). "Restore from it" on that
- * screen opens the restore in its place. `onSettled` is called once the launch's code screen is answered, or was not
- * needed: the guide's first-launch gate decides only after it. Nothing here shows a failure.
- */
-function CloudLaunch({ db, onSettled }: { db: GritDb; onSettled: () => void }) {
-  const cloud = useCloudBackup(db)
-  const [phase, setPhase] = useState<'reading' | 'code' | 'restore' | 'idle'>('reading')
-  // The code in the last code screen closed here: a code screen opens again only for another code.
-  const closedCode = useRef<string | null>(null)
-
-  useEffect(() => {
-    let stale = false
-    // The code and the device id are made here once; the launch decides from what that wrote.
-    ensureCode(db)
-      .then((state) => state.on && !state.screenSeen)
-      .catch(() => false)
-      .then((show) => {
-        if (stale) return
-        setPhase(show ? 'code' : 'idle')
-        if (!show) onSettled()
-      })
-      .catch(() => {})
-    return () => {
-      stale = true
-    }
-  }, [db, onSettled])
-
-  useEffect(() => {
-    void maybeUpload(db, { force: false, nowMs: Date.now() })
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden') void maybeUpload(db, { force: false, nowMs: Date.now() })
-    }
-    document.addEventListener('visibilitychange', onHidden)
-    return () => document.removeEventListener('visibilitychange', onHidden)
-  }, [db])
-
-  // Another phone restored with this phone's code: its next upload made a new one, which the lifter is shown now.
-  const { state } = cloud
-  const newCodeDue = phase === 'idle' && state != null && state.on && !state.screenSeen && state.code != null && state.code !== closedCode.current
-  useEffect(() => {
-    if (newCodeDue) setPhase('code')
-  }, [newCodeDue])
-
-  const leave = (next: 'restore' | 'idle', mark: () => Promise<void>) => {
-    closedCode.current = state?.code ?? null
-    setPhase(next)
-    void mark().catch(() => {})
-    if (next === 'idle') onSettled()
-  }
-  if (phase === 'code' && state?.code != null)
-    return (
-      <CodeDialog
-        code={state.code}
-        takenOver={state.takenOver}
-        onSaved={() => leave('idle', cloud.markSaved)}
-        onDismiss={() => leave('idle', cloud.markScreenSeen)}
-        onRestore={() => leave('restore', cloud.markScreenSeen)}
-      />
-    )
-  if (phase === 'restore')
-    return (
-      <RestoreFromCloudDialog
-        db={db}
-        onClose={() => {
-          setPhase('idle')
-          onSettled()
-        }}
-      />
-    )
-  return null
-}
 
 /** Opens the database, then shows the app behind its lock. Nothing of the log is rendered before the lock has had its say. */
 function Opened({ dbName, schemaVersions, registerSW }: AppProps) {

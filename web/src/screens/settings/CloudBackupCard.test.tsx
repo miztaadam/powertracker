@@ -91,7 +91,8 @@ describe('Settings, Cloud backup', () => {
     await userEvent.click(await toggle())
     await userEvent.click(within(await screen.findByRole('dialog', { name: ASK_DELETE })).getByRole('button', { name: 'Delete them' }))
     expect(await screen.findByText(UNREACHABLE)).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: SWITCH })).toHaveAttribute('aria-checked', 'true')
+    // Off while it tried, so no upload could start; back on once the delete failed.
+    await waitFor(() => expect(screen.getByRole('switch', { name: SWITCH })).toHaveAttribute('aria-checked', 'true'))
     expect((await readCloudState(db)).on).toBe(true)
     expect(server.ops()).toEqual(['delete'])
 
@@ -99,12 +100,13 @@ describe('Settings, Cloud backup', () => {
     server.up = true
     await userEvent.click(screen.getByRole('switch', { name: SWITCH }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: ASK_DELETE })).getByRole('button', { name: 'Delete them' }))
-    await waitFor(() => expect(screen.getByRole('switch', { name: SWITCH })).toHaveAttribute('aria-checked', 'false'))
+    // The switch goes off at once; the delete's result follows.
+    expect(await screen.findByText('Not saved yet')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: SWITCH })).toHaveAttribute('aria-checked', 'false')
     expect(server.ops()).toEqual(['delete', 'delete'])
     const state = await readCloudState(db)
     expect(state.on).toBe(false)
     // Nothing is left on the server: turned back on, the log goes up again, not skipped as unchanged.
     expect(state.lastHash).toBeNull()
-    expect(screen.getByText('Not saved yet')).toBeInTheDocument()
   })
 })

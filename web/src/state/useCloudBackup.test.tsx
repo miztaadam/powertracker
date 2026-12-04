@@ -1,9 +1,10 @@
 import { renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureCode, readCloudState, writeCloudState, type CloudState } from '../cloud/state'
+import { maybeUpload } from '../cloud/uploader'
 import type { GritDb } from '../db/db'
-import { cloudOn } from '../test/cloudServer'
-import { TODAY, todayFixture } from '../test/todayFixture'
+import { cloudOn, fakeCloudServer, settleUploads } from '../test/cloudServer'
+import { TODAY, startSession, todayFixture } from '../test/todayFixture'
 import { lastSavedLine, useCloudBackup } from './useCloudBackup'
 
 let fx: ReturnType<typeof todayFixture>
@@ -17,7 +18,9 @@ beforeEach(async () => {
   await ensureCode(db)
 })
 afterEach(async () => {
+  await settleUploads(db)
   await fx.dispose()
+  vi.unstubAllGlobals()
 })
 
 describe('useCloudBackup', () => {
@@ -38,6 +41,43 @@ describe('useCloudBackup', () => {
     await result.current.markSaved()
     await waitFor(() => expect(result.current.saveCodeCardDue).toBe(false))
     expect((await readCloudState(db)).screenSeen).toBe(true)
+  })
+
+  it('setOn_offAndDelete_stopsUploadsFirst_staysOnWhenUnreachable', async () => {
+    cloudOn()
+    const server = fakeCloudServer(NOW)
+    await startSession(db, TODAY)
+    // What the phone holds when the server is asked to delete.
+    let onAtDelete: boolean | null = null
+    const serve = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url.endsWith('/delete')) onAtDelete = (await readCloudState(db)).on
+      return serve(url, init)
+    })
+    const { result } = renderHook(() => useCloudBackup(db, () => NOW))
+    await waitFor(() => expect(result.current.state).not.toBeNull())
+
+    // Off while an upload runs: that upload finishes first, then the delete, with nothing able to start after it.
+    const running = maybeUpload(db, { force: true, nowMs: NOW })
+    expect(await result.current.setOn(false, true)).toBe('ok')
+    expect(await running).toBe('uploaded')
+    expect(onAtDelete).toBe(false)
+    expect(server.ops()).toEqual(['upload', 'delete'])
+    expect(await maybeUpload(db, { force: true, nowMs: NOW })).toBe('off')
+    expect((await readCloudState(db)).on).toBe(false)
+
+    // Off with no signal: the switch goes back on, and the screen says the server could not be reached.
+    await writeCloudState(db, { on: true })
+    server.up = false
+    expect(await result.current.setOn(false, true)).toBe('unreachable')
+    expect((await readCloudState(db)).on).toBe(true)
+
+    // Off without deleting: just off.
+    server.up = true
+    const asked = server.calls.length
+    expect(await result.current.setOn(false, false)).toBe('ok')
+    expect((await readCloudState(db)).on).toBe(false)
+    expect(server.calls.length).toBe(asked)
   })
 
   it('lastSavedLine_countsCalendarDays_inTheDevicesTime', () => {
