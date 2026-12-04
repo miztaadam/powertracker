@@ -183,3 +183,23 @@ Asked for by the owner on 2026-11-30, passing on a user's request: "being able t
 - **Android:** `./gradlew :app:assembleRelease` wrote `app/build/outputs/apk/release/app-release-unsigned.apk` (3.4 MB, `versionName` `1.30`, `versionCode` `50`, unsigned as always; used Google's Maven Central mirror via a one-off init script because `repo.maven.apache.org` returned HTTP 429 to this cloud IP for `compose-group-mapping:2.4.21`).
 - **Not checked:** a real iPhone or Android phone, real Safari, a screen reader, and an installed 1.29 updating to 1.30 on a phone. GitHub Actions CI run `46916494167` on `main` started on push.
 
+
+## 1.31 (in progress, branch `ccr-2f9842b5-owq43n`): cloud backup with a recovery code (both apps)
+
+Spec: [`docs/superpowers/specs/2026-12-03-cloud-backup-design.md`](superpowers/specs/2026-12-03-cloud-backup-design.md). Plan: [`docs/exec-plans/2026-12-04-cloud-backup.md`](exec-plans/2026-12-04-cloud-backup.md).
+
+**Owner decisions (2026-12-03 and 2026-12-04):**
+- Cloud backups for the owner and friends, **without accounts**: each phone has a recovery code; backups are encrypted on the phone with it (approach B of three; A was the phones' own backups, C was A then B).
+- Backup **starts automatically**; the code is shown at first launch.
+- No spare phone: the release's phone checks use throwaway copies (a Safari tab on the iPhone, Chrome on the Android phone) and never restore into a real app.
+- Approved on Vercel: the storage, the clean-up secret, a rate-limit rule if the plan has one, and a preview bypass key for testing.
+- This ends "nothing leaves the phone" for backups only (encrypted, to Grit's own Vercel project).
+
+**Hosting check (2026-12-04):**
+- Vercel team "AFen", **Hobby** (free) plan (owner). Project `grit`, framework Vite, functions supported (`LAMBDAS` deployments), region `iad1`.
+- Created a **private** Blob store `grit-backups` (`iad1`), connected to `grit` for Production, Preview and Development (`BLOB_READ_WRITE_TOKEN`).
+- Added `CRON_SECRET` (sensitive; Production and Preview) for the daily clean-up.
+- Generated a "Protection Bypass for Automation" key for preview smoke tests. It is not in the repository; the owner can revoke it in the project's Deployment Protection settings.
+- This cloud environment's network now also allows the branch's preview address, `grit-git-ccr-2f9842b5-owq43n-af-en.vercel.app`.
+- **No Firewall rule was added.** The project has no custom firewall configuration. The server's own limits (12 uploads an hour per backup, 50 new backups a day) stand in for it.
+- **Not confirmed:** the Hobby plan's Blob allowance (storage and operations each month) and what happens when it is used up. Neither the documentation search nor the API showed numbers. Billing is reported as not found for the team.
