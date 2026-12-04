@@ -4,7 +4,7 @@ import type { BackupFile } from '../../backup/format'
 import { readSafetyCopy, writeSafetyCopy, type GritDb } from '../../db/db'
 import type { TrainingMode } from '../../db/schema'
 import { safetyCopyDate } from '../../db/safety'
-import { saveJsonFile } from '../../platform/saveFile'
+import { saveJsonFile, type SaveResult } from '../../platform/saveFile'
 import { PrimaryButton, QuietButton, SecondaryButton } from '../../ui/components/Button'
 import { Card } from '../../ui/components/Card'
 import { Dialog } from '../../ui/components/Dialog'
@@ -30,7 +30,7 @@ const TOO_NEW = 'This backup is from a newer version of Grit.'
 const NOT_A_BACKUP = "This file isn't a valid Grit backup."
 
 /** What replaces the data once confirmed, and how the question describes it. */
-type PendingRestore = {
+export type PendingRestore = {
   file: BackupFile
   what: string
   /** The file is the safety copy itself, which then stays as it is. */
@@ -58,6 +58,88 @@ const mediumDate = (date: Date) => new Intl.DateTimeFormat(undefined, { dateStyl
 function onDay(isoDate: string | null | undefined): string {
   const date = isoDate != null ? new Date(`${isoDate}T00:00:00`) : null
   return date != null && !Number.isNaN(date.getTime()) ? ` on ${mediumDate(date)}` : ''
+}
+
+/** Hands the log to the lifter as a file (the share sheet, or a download), and records the export when it was saved. */
+export async function exportBackupFile(db: GritDb, today: string, nowMs: number): Promise<SaveResult> {
+  const result = await saveJsonFile(backupFileName(today), encodeBackup(await exportBackup(db, nowMs)))
+  if (result === 'saved') await markBackedUp(db, nowMs)
+  return result
+}
+
+/** The question for a valid backup: when it would remove a side's plan (that side has items now and the file has none), it says so first (1.14.1). */
+export async function pendingRestoreOf(db: GritDb, file: BackupFile, what: string, fromSafetyCopy = false): Promise<PendingRestore> {
+  // Unreadable plan: no warning, and the question as before.
+  const plansLost = await plansLostBy(db, file).catch(() => [])
+  return { file, what, fromSafetyCopy, plansLost }
+}
+
+/**
+ * Restores a confirmed backup. Before it replaces anything, the data as it is goes into the safety copy; when that
+ * cannot be saved nothing is restored and the question is to be asked again, saying so ('askAgain').
+ */
+export async function runRestore(db: GritDb, confirmed: PendingRestore): Promise<'restored' | 'askAgain' | 'failed'> {
+  if (!confirmed.noSafetyCopy && !confirmed.fromSafetyCopy) {
+    try {
+      await writeSafetyCopy(db)
+    } catch {
+      // The restore is still theirs to make, knowing it cannot be undone.
+      return 'askAgain'
+    }
+  }
+  try {
+    await restoreBackup(db, confirmed.file)
+    return 'restored'
+  } catch {
+    return 'failed'
+  }
+}
+
+export const BACKUP_RESTORED = 'Backup restored.'
+export const RESTORE_FAILED = "Couldn't restore the backup."
+
+/**
+ * The question before a restore: the plan warning when it would remove a side's plan, else "Replace all data?". Asked
+ * again without a safety copy, the question is as before, and says so.
+ */
+export function RestoreQuestion({ pending, onCancel, onConfirm }: { pending: PendingRestore; onCancel: () => void; onConfirm: () => void }) {
+  const plansLost = !pending.noSafetyCopy ? (pending.plansLost ?? []) : []
+  if (plansLost.length > 0)
+    return (
+      <Dialog
+        open
+        title={noPlanTitle(plansLost)}
+        onDismiss={onCancel}
+        actions={
+          <>
+            <QuietButton text="Cancel" onClick={onCancel} />
+            <PrimaryButton text={RESTORE_ANYWAY} onClick={onConfirm} compact />
+          </>
+        }
+      >
+        {noPlanBody(plansLost)}
+      </Dialog>
+    )
+  return (
+    <Dialog
+      open
+      title="Replace all data?"
+      onDismiss={onCancel}
+      actions={
+        <>
+          <QuietButton text="Cancel" onClick={onCancel} />
+          <PrimaryButton text={pending.noSafetyCopy ? 'Replace anyway' : 'Replace'} onClick={onConfirm} compact />
+        </>
+      }
+    >
+      Restoring replaces everything in Grit with {pending.what}.
+      {pending.noSafetyCopy && (
+        <p className="gr-dialog-note" role="status">
+          Grit couldn't save a safety copy of your current data first, so this can't be undone. Export a backup before you go on, if you can.
+        </p>
+      )}
+    </Dialog>
+  )
 }
 
 function lastBackupText(lastBackupAt: string | null): string {
@@ -89,10 +171,7 @@ export function BackupCard({ db, lastBackupAt, storageProtected, safetyCopy, saf
   const exportNow = () =>
     exclusive(async () => {
       try {
-        const nowMs = now()
-        const result = await saveJsonFile(backupFileName(today()), encodeBackup(await exportBackup(db, nowMs)))
-        if (result === 'cancelled') return
-        await markBackedUp(db, nowMs)
+        if ((await exportBackupFile(db, today(), now())) === 'cancelled') return
         onMessage('Backup saved.')
       } catch {
         onMessage("Couldn't save the backup.")
@@ -109,9 +188,7 @@ export function BackupCard({ db, lastBackupAt, storageProtected, safetyCopy, saf
       onMessage(decoded?.kind === 'TOO_NEW' ? TOO_NEW : NOT_A_BACKUP)
       return
     }
-    // Unreadable plan: no warning, and the question as before.
-    const plansLost = await plansLostBy(db, decoded.file).catch(() => [])
-    setPending({ file: decoded.file, what, fromSafetyCopy, plansLost })
+    setPending(await pendingRestoreOf(db, decoded.file, what, fromSafetyCopy))
   }
 
   const onFileChosen = (e: ChangeEvent<HTMLInputElement>) => {
@@ -153,29 +230,14 @@ export function BackupCard({ db, lastBackupAt, storageProtected, safetyCopy, saf
 
   const restore = (confirmed: PendingRestore) =>
     exclusive(async () => {
-      if (!confirmed.noSafetyCopy && !confirmed.fromSafetyCopy) {
-        try {
-          await writeSafetyCopy(db)
-        } catch {
-          // The restore is still theirs to make, knowing it cannot be undone.
-          setPending({ ...confirmed, noSafetyCopy: true })
-          return
-        }
-      }
-      try {
-        await restoreBackup(db, confirmed.file)
-        onMessage('Backup restored.')
-      } catch {
-        onMessage("Couldn't restore the backup.")
-      }
+      const result = await runRestore(db, confirmed)
+      if (result === 'askAgain') setPending({ ...confirmed, noSafetyCopy: true })
+      else onMessage(result === 'restored' ? BACKUP_RESTORED : RESTORE_FAILED)
     })
-
-  // The plan warning takes the question's place; asked again without a safety copy, the question is as before.
-  const plansLost = pending != null && !pending.noSafetyCopy ? (pending.plansLost ?? []) : []
 
   return (
     <Card>
-      <p className="settings-text body-medium">Your log lives only on this phone. Export a file now and then so you can restore it.</p>
+      <p className="settings-text body-medium">Save your log as a file, or restore one from a file.</p>
       <SecondaryButton text="Export backup" onClick={exportNow} icon={<UploadIcon />} />
       <SecondaryButton text="Restore backup" onClick={() => fileInput.current?.click()} icon={<DownloadIcon />} />
       <input ref={fileInput} className="sr-only" type="file" accept="application/json" aria-label="Backup file" aria-hidden="true" tabIndex={-1} onChange={onFileChosen} />
@@ -196,54 +258,15 @@ export function BackupCard({ db, lastBackupAt, storageProtected, safetyCopy, saf
         </>
       )}
 
-      {pending && plansLost.length > 0 && (
-        <Dialog
-          open
-          title={noPlanTitle(plansLost)}
-          onDismiss={() => setPending(null)}
-          actions={
-            <>
-              <QuietButton text="Cancel" onClick={() => setPending(null)} />
-              <PrimaryButton
-                text={RESTORE_ANYWAY}
-                onClick={() => {
-                  setPending(null)
-                  restore(pending)
-                }}
-                compact
-              />
-            </>
-          }
-        >
-          {noPlanBody(plansLost)}
-        </Dialog>
-      )}
-      {pending && plansLost.length === 0 && (
-        <Dialog
-          open
-          title="Replace all data?"
-          onDismiss={() => setPending(null)}
-          actions={
-            <>
-              <QuietButton text="Cancel" onClick={() => setPending(null)} />
-              <PrimaryButton
-                text={pending.noSafetyCopy ? 'Replace anyway' : 'Replace'}
-                onClick={() => {
-                  setPending(null)
-                  restore(pending)
-                }}
-                compact
-              />
-            </>
-          }
-        >
-          Restoring replaces everything in Grit with {pending.what}.
-          {pending.noSafetyCopy && (
-            <p className="gr-dialog-note" role="status">
-              Grit couldn't save a safety copy of your current data first, so this can't be undone. Export a backup before you go on, if you can.
-            </p>
-          )}
-        </Dialog>
+      {pending && (
+        <RestoreQuestion
+          pending={pending}
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            setPending(null)
+            restore(pending)
+          }}
+        />
       )}
     </Card>
   )

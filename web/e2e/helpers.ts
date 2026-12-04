@@ -11,9 +11,14 @@ export const pastTheTapWindow = (page: Page) => page.waitForTimeout(ADD_FORM_TAP
 
 /**
  * Puts the guide's seam back (e2e/storage.ts) after a test cleared the site's storage: the next load is a new user
- * again, and without it the first-launch gate would open the guide.
+ * again, and without it the first-launch gate would open the guide. The cloud backup's seam goes back with it (1.31),
+ * or the next load would open the code screen.
  */
-export const keepTheGuideShut = (page: Page) => page.evaluate(() => localStorage.setItem('grit:guide', 'off'))
+export const keepTheGuideShut = (page: Page) =>
+  page.evaluate(() => {
+    localStorage.setItem('grit:guide', 'off')
+    localStorage.setItem('grit:cloud', 'off')
+  })
 
 export const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 

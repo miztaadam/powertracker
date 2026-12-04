@@ -1,6 +1,7 @@
 import Dexie, { liveQuery } from 'dexie'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onDataReplaced } from '../backup/backup'
+import { maybeUpload } from '../cloud/uploader'
 import { addSet, planFor, setPlateCount as storePlateCount, setSingleSided as storeSingleSided } from '../db/catalogue'
 import { checkInToJs, loadCheckIns } from '../db/checkIns'
 import { getSettings, loadHistory, type AppSettings, type GritDb } from '../db/db'
@@ -1450,6 +1451,9 @@ export function useToday(db: GritDb, today: () => string, onSetLogged?: (isMainO
       db.meta.delete(ACTIVITY_KEY).catch(() => {})
       // A summary already up is kept: it is the one that counted the new notes.
       update((l) => (l.summary != null ? l : { ...l, summary }))
+      // 1.31: the finished workout goes to the cloud backup now, whatever the hour's limit. Not awaited, and it never
+      // throws: a failure waits for the next try, quietly.
+      void maybeUpload(db, { force: true, nowMs: Date.now() })
     } finally {
       finishing.current = false
     }

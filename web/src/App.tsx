@@ -46,6 +46,11 @@ import { RestFlash } from './ui/components/RestFlash'
 import { TabBar } from './ui/components/TabBar'
 import { ModeSwitchOverlay } from './ui/motion/ModeSwitchOverlay'
 import { useElementHeight } from './ui/useElementHeight'
+import { cloudDisabled, ensureCode } from './cloud/state'
+import { maybeUpload } from './cloud/uploader'
+import { CodeDialog } from './screens/cloud/CodeDialog'
+import { RestoreFromCloudDialog } from './screens/cloud/RestoreFromCloudDialog'
+import { useCloudBackup } from './state/useCloudBackup'
 import './ui/shell.css'
 import './ui/narrowTabs.css'
 import './ui/narrowDeeper.css'
@@ -272,6 +277,81 @@ const Shell = memo(function Shell({ db, rest, registerSW, firstLaunchGuide, onGu
   )
 })
 
+/**
+ * The cloud backup while Grit is open (1.31), inside the lock, so it starts only once the lock is open. It uploads when
+ * the app opens and when the page is hidden (each at most once an hour), and shows the code screen: at launch while the
+ * screen has not been seen, then again only for a new code (another phone took this one over). "Restore from it" on that
+ * screen opens the restore in its place. `onSettled` is called once the launch's code screen is answered, or was not
+ * needed: the guide's first-launch gate decides only after it. Nothing here shows a failure.
+ */
+function CloudLaunch({ db, onSettled }: { db: GritDb; onSettled: () => void }) {
+  const cloud = useCloudBackup(db)
+  const [phase, setPhase] = useState<'reading' | 'code' | 'restore' | 'idle'>('reading')
+  // The code in the last code screen closed here: a code screen opens again only for another code.
+  const closedCode = useRef<string | null>(null)
+
+  useEffect(() => {
+    let stale = false
+    // The code and the device id are made here once; the launch decides from what that wrote.
+    ensureCode(db)
+      .then((state) => state.on && !state.screenSeen)
+      .catch(() => false)
+      .then((show) => {
+        if (stale) return
+        setPhase(show ? 'code' : 'idle')
+        if (!show) onSettled()
+      })
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [db, onSettled])
+
+  useEffect(() => {
+    void maybeUpload(db, { force: false, nowMs: Date.now() })
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') void maybeUpload(db, { force: false, nowMs: Date.now() })
+    }
+    document.addEventListener('visibilitychange', onHidden)
+    return () => document.removeEventListener('visibilitychange', onHidden)
+  }, [db])
+
+  // Another phone restored with this phone's code: its next upload made a new one, which the lifter is shown now.
+  const { state } = cloud
+  const newCodeDue = phase === 'idle' && state != null && state.on && !state.screenSeen && state.code != null && state.code !== closedCode.current
+  useEffect(() => {
+    if (newCodeDue) setPhase('code')
+  }, [newCodeDue])
+
+  const leave = (next: 'restore' | 'idle', mark: () => Promise<void>) => {
+    closedCode.current = state?.code ?? null
+    setPhase(next)
+    void mark().catch(() => {})
+    if (next === 'idle') onSettled()
+  }
+  if (phase === 'code' && state?.code != null)
+    return (
+      <CodeDialog
+        code={state.code}
+        takenOver={state.takenOver}
+        onSaved={() => leave('idle', cloud.markSaved)}
+        onDismiss={() => leave('idle', cloud.markScreenSeen)}
+        onRestore={() => leave('restore', cloud.markScreenSeen)}
+      />
+    )
+  if (phase === 'restore')
+    return (
+      <RestoreFromCloudDialog
+        db={db}
+        onClose={() => {
+          setPhase('idle')
+          onSettled()
+        }}
+      />
+    )
+  return null
+}
+
 /** Opens the database, then shows the app behind its lock. Nothing of the log is rendered before the lock has had its say. */
 function Opened({ dbName, schemaVersions, registerSW }: AppProps) {
   const db = useGritDb(dbName, schemaVersions)
@@ -309,8 +389,13 @@ function Opened({ dbName, schemaVersions, registerSW }: AppProps) {
   const route = useRoute()
   const onGuide = 'page' in route && route.page === 'guide'
   const gateEntered = useRef(false)
+  // 1.31: the cloud backup's code screen comes before the guide's decision (someone restoring is not walked through the
+  // guide first). Shut by the tests' seam, with no query: then the app starts exactly as before.
+  const [cloudOn] = useState(() => !cloudDisabled())
+  const [cloudSettled, setCloudSettled] = useState(() => !cloudOn)
+  const onCloudSettled = useCallback(() => setCloudSettled(true), [])
   useEffect(() => {
-    if (db == null || gate !== 'deciding') return
+    if (db == null || gate !== 'deciding' || !cloudSettled) return
     let stale = false
     ;(async () => (await guideSeen(db)) ? false : await isNewUser(db))()
       .catch(() => false)
@@ -323,7 +408,7 @@ function Opened({ dbName, schemaVersions, registerSW }: AppProps) {
     return () => {
       stale = true
     }
-  }, [db, gate])
+  }, [db, gate, cloudSettled])
   // The guide failed to load (its chunk): shut for this page, and not seen, so a new user is shown it next time.
   const guideFailed = useRef(false)
   const onGuideFailed = useCallback(() => {
@@ -344,14 +429,26 @@ function Opened({ dbName, schemaVersions, registerSW }: AppProps) {
   useEffect(() => onDbVersionChange(() => setOutdated(true)), [])
 
   if (outdated) return <ReloadScreen />
-  if (db == null || privateMode == null || gate === 'deciding' || (gate === 'open' && !onGuide && !gateEntered.current)) return <BlankScreen />
+  const guideWaiting = gate === 'deciding' || (gate === 'open' && !onGuide && !gateEntered.current)
+  // With the cloud backup on, the wait is inside the lock instead, where the code screen shows: the lock is never
+  // remounted (it would ask again) once it is up.
+  if (db == null || privateMode == null || (guideWaiting && !cloudOn)) return <BlankScreen />
   const continueAnyway = () => {
     acceptPrivateMode()
     setPrivateMode(false)
   }
   return (
     <TrainingModeContext.Provider value={mode}>
-      <LockGateHost db={db}>{privateMode ? <PrivateModeScreen db={db} onContinue={continueAnyway} /> : <Shell db={db} rest={rest} registerSW={registerSW} firstLaunchGuide={gate === 'open'} onGuideFailed={onGuideFailed} />}</LockGateHost>
+      <LockGateHost db={db}>
+        {privateMode ? (
+          <PrivateModeScreen db={db} onContinue={continueAnyway} />
+        ) : (
+          <>
+            {guideWaiting ? <BlankScreen /> : <Shell db={db} rest={rest} registerSW={registerSW} firstLaunchGuide={gate === 'open'} onGuideFailed={onGuideFailed} />}
+            {cloudOn && <CloudLaunch db={db} onSettled={onCloudSettled} />}
+          </>
+        )}
+      </LockGateHost>
     </TrainingModeContext.Provider>
   )
 }

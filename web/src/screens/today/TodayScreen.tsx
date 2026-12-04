@@ -14,6 +14,7 @@ import { ModeLabel } from '../../ui/components/ModeLabel'
 import { Snackbar } from '../../ui/components/Snackbar'
 import { afterTransition, slideName, withTransition } from '../../ui/viewTransition'
 import { BackupReminderCard } from './BackupReminderCard'
+import { CloudCards } from '../cloud/CloudCards'
 import { ExerciseCard, ExerciseRow, type NextStep } from './ExerciseCard'
 import { StartSessionCard, SummaryCard } from './SessionCards'
 import { WelcomeBackCard } from '../coach/WelcomeBackCard'
@@ -59,6 +60,8 @@ export function TodayView({ session, db, onOpenCoach, today = todayIso, onOpenSe
   const notice = (
     <>
       {banner}
+      {/* 1.31: the cloud backup's code to save, or its seven days without a backup. */}
+      <CloudCards db={db} today={today()} />
       {onOpenSettings && <BackupReminderCard db={db} today={today()} onBackUp={onOpenSettings} />}
     </>
   )

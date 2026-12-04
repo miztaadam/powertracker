@@ -5,6 +5,9 @@
  * - `grit:motion` 'off' (MOTION_KEY in src/ui/modeHeadStart.ts): every page runs still unless a spec asks for motion.
  * - `grit:guide` 'off' (GUIDE_KEY in src/screens/guide/guideSeen.ts): the guide's first-launch gate stays shut. Every
  *   test starts from an empty database, which is exactly a new user who has not seen the guide.
+ * - `grit:cloud` 'off' (CLOUD_KEY in src/cloud/state.ts, 1.31): the cloud backup stays out of the way. No code screen
+ *   opens at launch and nothing is sent to `/api/backup/`, which the test server answers with its index.html. Only the
+ *   cloud backup's own specs (CLOUD_ON) leave it out.
  */
 
 /** The ports the e2e servers run on (playwright.config.ts). */
@@ -27,12 +30,16 @@ const withItems = (items: Item[]) => {
 
 const MOTION_OFF: Item = { name: 'grit:motion', value: 'off' }
 const GUIDE_OFF: Item = { name: 'grit:guide', value: 'off' }
+const CLOUD_OFF: Item = { name: 'grit:cloud', value: 'off' }
 
-/** Every test's: motion off, the first-launch gate shut. */
-export const SHARED_STATE = withItems([MOTION_OFF, GUIDE_OFF])
+/** Every test's: motion off, the first-launch gate shut, the cloud backup off. */
+export const SHARED_STATE = withItems([MOTION_OFF, GUIDE_OFF, CLOUD_OFF])
 
-/** For a spec that needs motion on: the system's own setting decides it; the first-launch gate stays shut. */
-export const MOTION_ON = withItems([GUIDE_OFF])
+/** For a spec that needs motion on: the system's own setting decides it; the first-launch gate stays shut, the cloud backup off. */
+export const MOTION_ON = withItems([GUIDE_OFF, CLOUD_OFF])
 
 /** A new device as a lifter meets it: motion off for steady checks, and the first-launch gate open. Only the guide's own first-launch tests. */
-export const NEW_DEVICE = withItems([MOTION_OFF])
+export const NEW_DEVICE = withItems([MOTION_OFF, CLOUD_OFF])
+
+/** The cloud backup's own specs: on, as on a lifter's phone; motion off and the first-launch gate shut, as everywhere else. */
+export const CLOUD_ON = withItems([MOTION_OFF, GUIDE_OFF])
