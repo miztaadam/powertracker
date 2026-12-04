@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.powertracker.platform.CloudScheduler
 import com.powertracker.ui.cloud.CloudControls
+import com.powertracker.ui.cloud.CloudLaunch
 import com.powertracker.ui.cloud.CodeScreen
 import com.powertracker.ui.cloud.RestoreFromCloud
 import kotlinx.coroutines.flow.emptyFlow
@@ -154,7 +155,10 @@ fun AppShell(
     // the guide's decision, so someone restoring is not walked through the guide first. It shows while the screen has
     // not been seen: at the first launch, and at the launch after another phone took the code over. Never mid-use: a
     // takeover found by an upload waits for the next launch. A state that cannot be read lets the launch go on.
-    var cloudGate by rememberSaveable { mutableStateOf(if (cloudOnFirstLaunch && cloud != null) CloudGate.DECIDING else CloudGate.DONE) }
+    // "Launch" is a process (CloudLaunch): a rotation keeps the step it is on (saved), and never starts it again; a
+    // process Android killed and restarted decides afresh, whatever its saved state says.
+    var cloudGate by rememberSaveable { mutableStateOf(CloudGate.DONE) }
+    remember { if (cloudOnFirstLaunch && cloud != null && CloudLaunch.claim()) cloudGate = CloudGate.DECIDING }
     LaunchedEffect(Unit) {
         if (cloudGate != CloudGate.DECIDING || cloud == null) return@LaunchedEffect
         val show = runCatching { cloud.ensureCode().let { it.on && !it.screenSeen } }.getOrDefault(false)

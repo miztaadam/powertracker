@@ -17,6 +17,7 @@ import com.powertracker.data.SettingsRepository
 import com.powertracker.data.cloud.CloudState
 import com.powertracker.data.cloud.CloudStore
 import com.powertracker.platform.AppLock
+import com.powertracker.ui.cloud.CloudLaunch
 import com.powertracker.platform.CloudBackupWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -48,6 +49,7 @@ class MainActivityLockTest {
         // MainActivity queues the cloud backup's work; the test WorkManager keeps it queued (no network is ever met).
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         AppLock.reset()
+        CloudLaunch.reset()
         AppLock.now = { clock }
         AppLock.deviceLockAvailable = { true }
         AppLock.prompt = { _, onUnlocked ->
@@ -60,6 +62,7 @@ class MainActivityLockTest {
     fun tearDown() {
         scenario?.close()
         AppLock.reset()
+        CloudLaunch.reset()
     }
 
     private fun launch(appLock: Boolean): ActivityScenario<MainActivity> {

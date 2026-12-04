@@ -117,6 +117,8 @@ class CloudScreensTest {
 
     @Before
     fun setUp() {
+        // Each test is a new process for the launch's code screen.
+        CloudLaunch.reset()
         settings = SettingsRepository(app)
         // The settings store is one per process: each test starts as a new device.
         runBlocking {
@@ -138,6 +140,7 @@ class CloudScreensTest {
         runBlocking { while (true) (service.uploadInFlight() ?: break).join() }
         scope.cancel()
         file.delete()
+        CloudLaunch.reset()
     }
 
     private fun cloudService(store: CloudStore) =
@@ -188,7 +191,9 @@ class CloudScreensTest {
         }
     }
 
+    /** The next launch: a new process (the code screen is decided once per process) and a new shell. */
     private fun restart() {
+        CloudLaunch.reset()
         compose.runOnUiThread { starts++ }
         compose.waitForIdle()
     }

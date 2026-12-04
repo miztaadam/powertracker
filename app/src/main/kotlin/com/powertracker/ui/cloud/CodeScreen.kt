@@ -50,6 +50,26 @@ const val SAVED_IT = "I've saved it"
 const val RESTORE_LINE = "Have a code from another phone?"
 const val RESTORE_FROM_IT = "Restore from it"
 
+/**
+ * Whether this process has already decided the launch's code screen. Kept in memory on purpose, not in saved state: a
+ * rotation or any other recreated activity keeps it (the screen never opens mid-use), and a process Android killed starts
+ * without it (a takeover's new code shows at the next real start, as a reload does on the web).
+ */
+object CloudLaunch {
+    @Volatile
+    private var decided = false
+
+    /** True once per process: the caller decides the code screen. */
+    @Synchronized
+    fun claim(): Boolean = !decided.also { decided = true }
+
+    /** A new process, for tests. */
+    @Synchronized
+    fun reset() {
+        decided = false
+    }
+}
+
 /** What the share sheet is given: "My Grit backup code: GRIT-…". */
 fun shareText(code: String): String = "My Grit backup code: ${RecoveryCode.display(code)}"
 
