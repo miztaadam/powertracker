@@ -9,13 +9,16 @@ import type { BlobStore } from './store.js'
 export type BackupOp = 'upload' | 'list' | 'download' | 'takeover' | 'delete'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
+/** `GRT1`, a 12-byte nonce and a 16-byte tag: the smallest envelope. */
+const MIN_ENVELOPE_BYTES = 4 + 12 + 16
+const ENVELOPE_MAGIC = [0x47, 0x52, 0x54, 0x31] // ASCII GRT1
 const MAX_UPLOADS_PER_HOUR = 12
 const MAX_COPIES = 10
 const MAX_NEW_IDS_PER_DAY = 50
 const HOUR_MS = 60 * 60 * 1000
 
 type Copy = { day: string; savedAt: number; size: number }
-type Manifest = { v: 1; keyHash: string; device: string; copies: Copy[]; uploads: number[] }
+export type Manifest = { v: 1; keyHash: string; device: string; copies: Copy[]; uploads: number[] }
 
 const ID_PATTERN = /^[0-9a-f]{64}$/
 const KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/
@@ -34,7 +37,7 @@ const error = (status: number, code: string) => answer(status, { error: code })
 const notFound = () => error(404, 'NOT_FOUND')
 
 /** The UTC day of `nowMs`, as `YYYY-MM-DD`. */
-function utcDay(nowMs: number): string {
+export function utcDay(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10)
 }
 
@@ -56,6 +59,22 @@ function sameKeyHash(storedHex: string, givenHex: string): boolean {
   const stored = Buffer.from(storedHex, 'utf8')
   const given = Buffer.from(givenHex, 'utf8')
   return stored.length === given.length && timingSafeEqual(stored, given)
+}
+
+function looksLikeEnvelope(body: Uint8Array): boolean {
+  return body.byteLength >= MIN_ENVELOPE_BYTES && ENVELOPE_MAGIC.every((b, i) => body[i] === b)
+}
+
+/** The manifest in `bytes`, or null when it is not JSON of the expected shape. */
+export function parseManifest(bytes: Uint8Array): Manifest | null {
+  try {
+    const m = JSON.parse(new TextDecoder().decode(bytes)) as Partial<Manifest> | null
+    if (m == null || typeof m !== 'object') return null
+    if (typeof m.keyHash !== 'string' || typeof m.device !== 'string' || !Array.isArray(m.copies) || !Array.isArray(m.uploads)) return null
+    return m as Manifest
+  } catch {
+    return null
+  }
 }
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
@@ -120,6 +139,7 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
   if (op === 'upload') {
     body = await readBody(request)
     if (body == null) return error(413, 'TOO_LARGE')
+    if (!looksLikeEnvelope(body)) return error(400, 'BAD_REQUEST')
   }
 
   const keyHash = sha256Hex(key)
@@ -130,7 +150,10 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
     return createBackup(store, prefix, id, keyHash, device, body, nowMs)
   }
 
-  const manifest = decode<Manifest>(stored)
+  // A manifest that cannot be read answers as an unknown id, and an upload does not recreate over it: it stays for
+  // the clean-up.
+  const manifest = parseManifest(stored)
+  if (manifest == null) return notFound()
   if (!sameKeyHash(manifest.keyHash, keyHash)) return notFound()
 
   switch (op) {
