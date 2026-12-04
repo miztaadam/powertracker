@@ -136,7 +136,7 @@ Single-flight: a call made while one runs gets the running call's result. A forc
    - On `NOT_FOUND` (the backup was deleted after the restore): clear `takeoverPending` and go on. The upload to the unknown id makes it again, with this device as the current one.
    - On any other failure: set `pendingSince ??= nowMs`, and return `updateNeeded` (setting `updateNeeded = true`) or `failed`. No upload is sent.
    - On success: clear `takeoverPending`.
-3. Return `empty` if the log is empty.
+3. Return `empty` if the log is empty, clearing `pendingSince`.
 4. Export and hash. Return `unchanged` if the hash equals `lastHash`, clearing `pendingSince`, unless `CloudBackupPolicy.refreshDue(lastSuccessAt, nowMs)` (the last save more than 180 days ago): then go on and upload the same log, so the clean-up never deletes a backup in use.
 5. Set `pendingSince ??= nowMs`.
 6. Return `throttled` unless `CloudBackupPolicy.uploadNow(force, lastAttemptAt, nowMs)`.

@@ -131,7 +131,11 @@ class CloudBackupService(
             store.update { it.copy(takeoverPending = false) }
         }
 
-        if (isNewUser()) return UploadOutcome.EMPTY
+        // Nothing to back up: nothing is due either, so no 7-day card.
+        if (isNewUser()) {
+            store.update { it.copy(pendingSince = null) }
+            return UploadOutcome.EMPTY
+        }
 
         val file = backup.export(nowMs)
         val hash = CloudCrypto.contentHash(Backup.encode(file.copy(exportedAt = 0)))

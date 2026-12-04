@@ -33,6 +33,11 @@ class CloudBackupServiceTest {
         assertEquals(UploadOutcome.EMPTY, p.cloud.maybeUpload(force = true, nowMs = T0))
         assertEquals(emptyList<FakeBackupServer.Call>(), server.calls)
         assertNull(p.state().lastHash)
+
+        // An upload that was due (the switch turned on, say) is not due for an empty log: no 7-day card for it.
+        p.store.update { it.copy(pendingSince = T0 - 8 * 24 * 60 * MINUTE) }
+        assertEquals(UploadOutcome.EMPTY, p.cloud.maybeUpload(force = true, nowMs = T0))
+        assertNull(p.state().pendingSince)
     }
 
     @Test

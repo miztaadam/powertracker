@@ -75,6 +75,11 @@ describe('cloud uploader', () => {
     expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('empty')
     expect(server.calls).toEqual([])
     expect((await readCloudState(db)).lastHash).toBeNull()
+
+    // An upload that was due (the switch turned on, say) is not due for an empty log: no 7-day card for it.
+    await writeCloudState(db, { pendingSince: T0 - 8 * 24 * 60 * MINUTE })
+    expect(await maybeUpload(db, { force: true, nowMs: T0 })).toBe('empty')
+    expect((await readCloudState(db)).pendingSince).toBeNull()
   })
 
   it('cloudUpload_unchanged_noRequest', async () => {

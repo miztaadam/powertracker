@@ -70,7 +70,11 @@ async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: num
     await writeCloudState(db, { takeoverPending: false })
   }
 
-  if (await isNewUser(db)) return 'empty'
+  // Nothing to back up: nothing is due either, so no 7-day card.
+  if (await isNewUser(db)) {
+    await writeCloudState(db, { pendingSince: null })
+    return 'empty'
+  }
 
   const file = await exportBackup(db, nowMs)
   const hash = await contentHash(encodeBackup({ ...file, exportedAt: 0 }))
