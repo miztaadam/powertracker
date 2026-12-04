@@ -128,9 +128,9 @@ and Chrome on Android if you open Grit there. They take about ten minutes.
         it outside Grit (a password manager, Notes, a message to yourself), then **I've saved it**. Without the code a
         new phone can't read the backup, and nobody can recover it.
       - Finish a workout, then Plan, Settings: under "Cloud backup" it says "Last saved today," and the time.
-      - The restore itself is checked only on throwaway copies (a Safari tab on the iPhone, then Chrome on the Android
-        phone, in an Incognito tab if you keep a real log in Chrome): the steps are "Cloud backup, a throwaway copy"
-        in [`docs/manual-checks.md`](docs/manual-checks.md).
+      - The restore itself is checked only on throwaway copies (a Safari tab on the iPhone, then a Chrome Incognito
+        tab on the Android phone, never a normal Chrome tab or Grit installed from Chrome): the steps are "Cloud
+        backup, a throwaway copy" in [`docs/manual-checks.md`](docs/manual-checks.md).
       - **Backup file format unchanged (version 8):** Export backup and Restore backup work as before.
       **And 1.29, both apps, either side, if you have not checked it yet:** working around an injury. Plan, Settings,
       **Injuries**: tap a body part (say Shoulder). On Plan, each exercise that loads it now has "LOADS YOUR
