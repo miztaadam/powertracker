@@ -78,7 +78,17 @@ export function parseManifest(bytes: Uint8Array): Manifest | null {
 }
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
-const decode = <T>(bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as T
+
+/** The day's count of new ids in `bytes`; a counter that cannot be read counts as 0, so it never blocks new backups. */
+function countOf(bytes: Uint8Array | null): number {
+  if (bytes == null) return 0
+  try {
+    const count = (JSON.parse(new TextDecoder().decode(bytes)) as { count?: unknown } | null)?.count
+    return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : 0
+  } catch {
+    return 0
+  }
+}
 
 /** The body's bytes, or null when it is over the limit. Counts what is read, whatever Content-Length claims. */
 async function readBody(request: Request): Promise<Uint8Array | null> {
@@ -189,8 +199,7 @@ async function handle(op: BackupOp, request: Request, store: BlobStore, nowMs: n
 /** An upload to an unknown id makes it, within the day's cap on new ids. */
 async function createBackup(store: BlobStore, prefix: string, id: string, keyHash: string, device: string, body: Uint8Array, nowMs: number) {
   const counterPath = newIdsPath(prefix, utcDay(nowMs))
-  const counter = await store.getBytes(counterPath)
-  const count = counter == null ? 0 : decode<{ count: number }>(counter).count
+  const count = countOf(await store.getBytes(counterPath))
   if (count >= MAX_NEW_IDS_PER_DAY) return error(429, 'RATE_LIMITED')
   const manifest: Manifest = { v: 1, keyHash, device, copies: [], uploads: [] }
   const response = await uploadCopy(store, prefix, id, manifest, device, body, nowMs)

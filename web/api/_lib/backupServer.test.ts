@@ -399,6 +399,19 @@ describe('handleBackup', () => {
     }
   })
 
+  it('newIds_unreadableCounter_countsAsZero', async () => {
+    const counterPath = `${P}meta/new-ids-2026-12-04.json`
+    const bad = ['{not json', 'null', '{}', '{"count":"7"}', '{"count":-3}', '[]']
+    for (const [i, text] of bad.entries()) {
+      const store = memoryStore()
+      await store.putBytes(counterPath, new TextEncoder().encode(text))
+      const n = i + 1
+      const response = await call(store, 'upload', headers({ 'X-Grit-Id': idOf(n), 'X-Grit-Key': keyOf(n), 'X-Grit-Device': PHONE }), T0, envelope(n))
+      expect(response.status, text).toBe(200)
+      expect(JSON.parse(new TextDecoder().decode((await store.getBytes(counterPath))!)), text).toEqual({ count: 1 })
+    }
+  })
+
   it('newIds_51stInADay_429_existingIdsUnaffected', async () => {
     const store = memoryStore()
     const uploadAs = (n: number, nowMs: number) =>
