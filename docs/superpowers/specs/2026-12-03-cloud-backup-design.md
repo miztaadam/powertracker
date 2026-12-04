@@ -27,7 +27,7 @@ The owner wants friends who never open Settings to be covered too.
 - Every Grit install backs itself up, encrypted, without the lifter doing anything.
 - On a new phone (either kind), typing the recovery code brings the log back.
 - No accounts, no email, no passwords. The server operator (the owner) cannot read anyone's log.
-- Up to 10 older copies are kept, **one per day** (a later upload the same day replaces that day's copy), so the
+- Up to 10 copies are kept, **one per day** (a later upload the same day replaces that day's copy), so the
   copies span 10 different days and a bad copy cannot quickly push out the good ones *(refined while writing up;
   the conversation said "the last 10 backups")*.
 
@@ -164,11 +164,11 @@ Android gains the same card (it has no reminder today).
 - Vercel Functions under `web/api/` in the existing Vercel project `grit` (it serves https://grit-jet.vercel.app),
   so the web app's calls stay same-origin. The Android app calls `https://grit-jet.vercel.app/api/…`.
 - Storage: a **private** Vercel Blob store connected to the project. Per backup id: a small manifest (hash of the
-  write key, current device id, list of kept copies with dates, last write time) and the newest copy plus up to 10 older ones, one per day.
+  write key, current device id, list of kept copies with dates, last write time) and up to 10 copies, one per day.
 - Operations (the exact routes and shapes are the builder's call):
   - **Upload** (id, write key, device id, encrypted bytes). First upload for an id creates it. Later uploads must
     present the matching write key, and the current device id, or get a distinct "taken over" answer. Keeps the
-    newest copy and one per day for the 10 most recent earlier days.
+    copies of the 10 most recent days that had an upload, one per day (a later upload the same day replaces that day's copy).
   - **List copies** and **download a copy** (id, write key).
   - **Take over** (id, write key, new device id): makes the new phone the current one. Used by restore.
   - **Delete all** (id, write key): used by "Delete them".
