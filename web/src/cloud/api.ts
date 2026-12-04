@@ -44,8 +44,6 @@ async function request<T>(
       method: 'POST',
       headers: { 'X-Grit-Api': API_VERSION, 'X-Grit-Id': keys.backupId, 'X-Grit-Key': keys.writeKey, ...extra },
       body,
-      cache: 'no-store',
-      credentials: 'omit',
       signal: controller.signal,
     })
     if (response.status !== 200) return fail(STATUS_ERRORS[response.status] ?? 'UNREACHABLE')
