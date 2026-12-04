@@ -148,7 +148,7 @@ for (const file of walk(srcRoot)) {
         lineNo,
         'privacy/offline-only',
         'Network API usage detected in app code.',
-        'Grit is strictly offline ("Nothing leaves the phone", CLAUDE.md). Remove external network calls; only the cloud backup (`cloud/api.ts`) and local sound loading (`ui/motion/modeSwitchFeedback.ts`) are allowed.',
+        'Grit is offline apart from its encrypted backup ("Only backups leave the phone", CLAUDE.md). Remove external network calls; only the cloud backup (`cloud/api.ts`) and local sound loading (`ui/motion/modeSwitchFeedback.ts`) are allowed.',
       )
     }
 
