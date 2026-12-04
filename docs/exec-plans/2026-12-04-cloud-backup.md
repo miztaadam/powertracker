@@ -118,12 +118,12 @@ Client mapping of answers, both apps:
 
 | Answer | Client result |
 |---|---|
-| 404 | `NOT_FOUND` |
-| 409 | `TAKEN_OVER` |
+| 404 with the JSON body `{"error":"NOT_FOUND"}` | `NOT_FOUND` |
+| 409 with the JSON body `{"error":"TAKEN_OVER"}` | `TAKEN_OVER` |
 | 426 | `UPDATE_GRIT` |
 | 413 | `TOO_LARGE` |
 | 429 | `RATE_LIMITED` |
-| network error, timeout, any other status, or a body that isn't the expected JSON | `UNREACHABLE` |
+| network error, timeout, any other status (a 404 or 409 without that body included), or a body that isn't the expected JSON | `UNREACHABLE` |
 
 The vite preview server answers unknown paths with `index.html` and status 200, so a 200 with an HTML body must come out as `UNREACHABLE`.
 
