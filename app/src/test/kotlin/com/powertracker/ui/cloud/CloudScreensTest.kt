@@ -38,6 +38,7 @@ import com.powertracker.data.cloud.CloudPhones
 import com.powertracker.data.cloud.CloudState
 import com.powertracker.data.cloud.CloudStore
 import com.powertracker.data.cloud.FakeBackupServer
+import com.powertracker.data.cloud.FindResult
 import com.powertracker.data.cloud.UploadOutcome
 import com.powertracker.data.db.SessionEntity
 import com.powertracker.data.isNewUser
@@ -369,7 +370,8 @@ class CloudScreensTest {
 
     // ---- Settings ----
 
-    private fun settingsScreen() = show { SettingsScreen(settings, backup, onBack = {}, today = { today }, now = { now }, cloud = cloud) }
+    private var settingsOpen by mutableStateOf(true)
+    private fun settingsScreen() = show { if (settingsOpen) SettingsScreen(settings, backup, onBack = {}, today = { today }, now = { now }, cloud = cloud) }
     private fun switch() = compose.onNodeWithTag("cloud-switch").performScrollTo()
     /** The switch's own action: a snackbar over the row would take a touch. */
     private fun flip() = switch().performSemanticsAction(SemanticsActions.OnClick)
@@ -457,6 +459,51 @@ class CloudScreensTest {
         // Nothing is left on the server: turned back on, the log goes up again, not skipped as unchanged.
         assertNull(state().lastSuccessAt)
         awaitShown("Not saved yet")
+    }
+
+    /**
+     * Delete them, then the screen goes (a rotation, Back) while the server is still answering: the delete still ends,
+     * and with nobody watching. A server that cannot delete puts the switch back on all the same.
+     */
+    @Test
+    fun settingsCloudSwitchOffDelete_survivesScreenRecreation() {
+        addSession("2026-11-11")
+        runBlocking { store.ensureCode() }
+        assertEquals(UploadOutcome.UPLOADED, runBlocking { service.maybeUpload(true, now) })
+        server.calls.clear()
+
+        // The server cannot delete: on comes back, though the screen is gone.
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.hold = held
+        server.answer = { op -> if (op == "delete") FakeBackupServer.Answer(503, "application/json", """{"error":"UNAVAILABLE"}""".toByteArray()) else null }
+        settingsScreen()
+        flip()
+        awaitShown(ASK_DELETE_BACKUPS)
+        click(DELETE_THEM)
+        server.awaitCalls(1)
+        compose.runOnUiThread { settingsOpen = false }
+        compose.waitForIdle()
+        held.countDown()
+        awaitState { it.on }
+        assertNotEquals(null, state().lastHash)
+
+        // The server deletes: off, and nothing left, though the screen is gone.
+        server.answer = null
+        val held2 = java.util.concurrent.CountDownLatch(1)
+        server.hold = held2
+        server.calls.clear()
+        compose.runOnUiThread { settingsOpen = true }
+        flip()
+        awaitShown(ASK_DELETE_BACKUPS)
+        click(DELETE_THEM)
+        server.awaitCalls(1)
+        compose.runOnUiThread { settingsOpen = false }
+        compose.waitForIdle()
+        held2.countDown()
+        awaitState { !it.on && it.lastHash == null }
+        server.hold = null
+        val list = runBlocking { cloud.service.findBackup(state().code!!, null) }
+        assertTrue("the server keeps no copy", list is FindResult.Failed)
     }
 
     // ---- Today ----
@@ -550,6 +597,34 @@ class CloudScreensTest {
         val t = java.time.Instant.ofEpochMilli(ms).atZone(zone)
         return "${t.toLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))}, " +
             String.format(Locale.ROOT, "%02d:%02d", t.hour, t.minute)
+    }
+
+    /** The restore and the code's adoption are one piece of work: the dialog going at the tap does not stop either. */
+    @Test
+    fun restoreDialog_recreatedMidRestore_stillAdoptsTheCode() {
+        val theirs = phones.phone()
+        runBlocking {
+            theirs.addSession("2026-11-09")
+            theirs.addSession("2026-11-11")
+            assertEquals(UploadOutcome.UPLOADED, theirs.cloud.maybeUpload(true, now))
+        }
+        val code = runBlocking { theirs.state() }.code!!
+        addSession("2026-11-04")
+        runBlocking { store.ensureCode() }
+        restoreDialog()
+        find(RecoveryCode.display(code))
+        awaitShown("Backup from ${label(now)} · 2 workouts")
+        click(RESTORE)
+        awaitShown("Replace all data?")
+        // "Replace", and in the same moment the dialog goes, as in a rotation.
+        val replace = compose.onNode(hasText("Replace"), useUnmergedTree = false).fetchSemanticsNode()
+        compose.runOnUiThread {
+            replace.config[SemanticsActions.OnClick].action!!.invoke()
+            restoreOpen = false
+        }
+        // Whether the dialog heard the answer first depends on the frame; the restore and the adoption do not.
+        compose.waitUntil(5_000) { state().code == code }
+        assertEquals(2, runBlocking { database.db.sessions().all().size })
     }
 
     @Test

@@ -6,12 +6,15 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import com.powertracker.data.BackupFile
+import com.powertracker.data.BackupService
 import com.powertracker.data.cloud.CloudApi
 import com.powertracker.data.cloud.CloudBackupService
 import com.powertracker.data.cloud.CloudCrypto
 import com.powertracker.data.cloud.CloudError
 import com.powertracker.data.cloud.CloudResult
 import com.powertracker.data.cloud.CloudState
+import com.powertracker.data.cloud.FoundBackup
 import com.powertracker.data.cloud.UploadOutcome
 import com.powertracker.domain.cloud.CloudBackupPolicy
 import com.powertracker.ui.components.AdviceCard
@@ -20,9 +23,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -72,6 +79,11 @@ class CloudControls(
     private val api: CloudApi,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
+    companion object {
+        /** No cloud backup to follow: one instance, so a screen without one collects a stable flow. */
+        val NONE: Flow<CloudState?> = emptyFlow()
+    }
+
     /** The state, followed live. A store that cannot be read shows as nothing saved and no card, never a crash. */
     val state: Flow<CloudState> = service.store.state.catch { }
 
@@ -92,17 +104,19 @@ class CloudControls(
     /**
      * The "Back up automatically" switch. On resumes under the same code, with a forced upload at once. Off with
      * [deleteFromServer]: off first, so no new upload starts, then the running one is let finish, then every copy is
-     * deleted. When the server cannot be reached the switch goes back on and [SwitchResult.UNREACHABLE] is returned.
+     * deleted. When the server cannot be reached the switch goes back on and [SwitchResult.UNREACHABLE] is the answer.
+     * The work runs in this object's own scope, started at the call: the screen that asked can go (a rotation, Back) and
+     * it still ends, its answer then unheard.
      */
-    suspend fun setOn(on: Boolean, deleteFromServer: Boolean, nowMs: Long): SwitchResult {
+    fun setOn(on: Boolean, deleteFromServer: Boolean, nowMs: Long): Deferred<SwitchResult> = scope.async {
         val store = service.store
         if (on) {
             store.update { it.copy(on = true, pendingSince = it.pendingSince ?: nowMs) }
-            scope.launch { service.maybeUpload(force = true, nowMs = nowMs) }
-            return SwitchResult.OK
+            launch { service.maybeUpload(force = true, nowMs = nowMs) }
+            return@async SwitchResult.OK
         }
         store.update { it.copy(on = false) }
-        if (!deleteFromServer) return SwitchResult.OK
+        if (!deleteFromServer) return@async SwitchResult.OK
         // An upload under way would put a copy back straight after the delete.
         while (true) (service.uploadInFlight() ?: break).join()
         val code = store.ensureCode().code!!
@@ -110,11 +124,32 @@ class CloudControls(
         // NOT_FOUND: nothing was ever uploaded under this code, so there is nothing to delete.
         if (deleted is CloudResult.Failed && deleted.error != CloudError.NOT_FOUND) {
             store.update { it.copy(on = true) }
-            return SwitchResult.UNREACHABLE
+            return@async SwitchResult.UNREACHABLE
         }
         // Nothing is left on the server: turned back on, the log goes up again rather than count as unchanged.
         store.update { it.copy(lastHash = null, lastSuccessAt = null, pendingSince = null) }
-        return SwitchResult.OK
+        SwitchResult.OK
+    }
+
+    /**
+     * A restore from the cloud: [file] replaces the log, then this phone takes [found]'s code over. One piece of work in
+     * this object's own scope, started at the call, so a rotation mid-restore cannot leave the log restored without the
+     * code. False when the restore failed (nothing changed); the adoption failing still counts as restored.
+     */
+    fun restoreAndAdopt(backup: BackupService, found: FoundBackup, file: BackupFile, nowMs: Long): Deferred<Boolean> = scope.async {
+        try {
+            backup.restore(file)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            return@async false
+        }
+        // Restored: from here this phone backs up under the code. Its first upload claims it.
+        try {
+            service.adoptRestoredCode(found, nowMs)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+        }
+        true
     }
 }
 

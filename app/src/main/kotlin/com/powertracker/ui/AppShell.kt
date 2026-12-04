@@ -51,7 +51,6 @@ import com.powertracker.ui.cloud.CloudControls
 import com.powertracker.ui.cloud.CloudLaunch
 import com.powertracker.ui.cloud.CodeScreen
 import com.powertracker.ui.cloud.RestoreFromCloud
-import kotlinx.coroutines.flow.emptyFlow
 import com.powertracker.ui.guide.GuideExit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -121,7 +120,7 @@ fun AppShell(
     cloudScheduler: CloudScheduler = CloudScheduler.NONE,
     cloudOnFirstLaunch: Boolean = false,
 ) {
-    val cloud = remember(container) { CloudControls(container.cloud, container.cloudApi) }
+    val cloud = container.cloudControls
     AppShell(container.training, container.advice, container.settings, container.backup, guideOnFirstLaunch, cloudScheduler, cloudOnFirstLaunch, cloud)
 }
 
@@ -164,7 +163,7 @@ fun AppShell(
         val show = runCatching { cloud.ensureCode().let { it.on && !it.screenSeen } }.getOrDefault(false)
         cloudGate = if (show) CloudGate.CODE else CloudGate.DONE
     }
-    val cloudState by (cloud?.state ?: emptyFlow()).collectAsState(initial = null)
+    val cloudState by (cloud?.state ?: CloudControls.NONE).collectAsState(initial = null)
     val cloudSettled = cloudGate == CloudGate.DONE
 
     LaunchedEffect(cloudSettled) {

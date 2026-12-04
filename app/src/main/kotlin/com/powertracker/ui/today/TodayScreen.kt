@@ -52,7 +52,6 @@ import com.powertracker.ui.cloud.cloudCards
 import com.powertracker.ui.plan.rememberExportBackup
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.flow.emptyFlow
 import com.powertracker.data.SettingsRepository
 import com.powertracker.data.TrainingRepository
 import com.powertracker.domain.coach.WarmUpSet
@@ -240,7 +239,7 @@ fun TodayScreen(
         )
     }
     // The cloud backup's cards (1.31): the code to save, and seven days without a backup.
-    val cloudState by (cloud?.state ?: emptyFlow()).collectAsState(initial = null)
+    val cloudState by (cloud?.state ?: CloudControls.NONE).collectAsState(initial = null)
     var showCode by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val exportBackup = if (backup != null) rememberExportBackup(backup, now, today, snackbar) else null

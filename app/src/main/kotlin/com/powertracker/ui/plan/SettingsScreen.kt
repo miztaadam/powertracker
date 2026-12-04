@@ -211,7 +211,7 @@ fun SettingsScreen(
     }
 
     // 1.31: the cloud backup's section, its code screen, its restore and the switch-off question.
-    val cloudState by (cloud?.state ?: kotlinx.coroutines.flow.emptyFlow()).collectAsState(initial = null)
+    val cloudState by (cloud?.state ?: CloudControls.NONE).collectAsState(initial = null)
     var cloudOpen by remember { mutableStateOf<CloudOpen?>(null) }
     // One change of the switch at a time.
     var switching by remember { mutableStateOf(false) }
@@ -219,16 +219,23 @@ fun SettingsScreen(
         val controls = cloud ?: return
         if (switching) return
         switching = true
+        // Started here and run by the cloud backup, not this screen: a rotation or Back mid-delete does not stop it.
+        val change = controls.setOn(on, delete, now())
         scope.launch {
             val result = try {
-                runCatching { controls.setOn(on, delete, now()) }
+                change.await()
+            } catch (e: Exception) {
+                // This screen going is not a failed change: the change goes on without it.
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                null
             } finally {
                 // Free before the message, which stays up a few seconds: the switch can be tried again meanwhile.
                 switching = false
             }
-            when {
-                result.isFailure -> snackbar.showSnackbar(SAVE_FAILED)
-                result.getOrNull() == SwitchResult.UNREACHABLE -> snackbar.showSnackbar(CLOUD_UNREACHABLE)
+            when (result) {
+                null -> snackbar.showSnackbar(SAVE_FAILED)
+                SwitchResult.UNREACHABLE -> snackbar.showSnackbar(CLOUD_UNREACHABLE)
+                SwitchResult.OK -> Unit
             }
         }
     }

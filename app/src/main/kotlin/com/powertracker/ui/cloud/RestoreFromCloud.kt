@@ -124,16 +124,20 @@ fun RestoreFromCloud(cloud: CloudControls, backup: BackupService, onClose: (rest
         step = Step.Question(found, PendingRestore(found.file, losing))
     }
 
-    fun restore(found: FoundBackup, pending: PendingRestore) = work {
+    fun restore(found: FoundBackup, pending: PendingRestore) {
+        if (busy) return
         step = Step.Restoring
-        if (runCatching { backup.restore(pending.file) }.isFailure) {
-            step = Step.Summary(found)
-            error = RESTORE_FAILED
-            return@work
+        // Started here, at the tap, and run by the cloud backup: the dialog may go (a rotation) and the restore with its
+        // code's adoption still both happen. Only the answer is the dialog's.
+        val done = cloud.restoreAndAdopt(backup, found, pending.file, now())
+        work {
+            if (!done.await()) {
+                step = Step.Summary(found)
+                error = RESTORE_FAILED
+                return@work
+            }
+            onClose(true)
         }
-        // Restored: from here this phone backs up under the code. Its first upload claims it.
-        runCatching { cloud.service.adoptRestoredCode(found, now()) }
-        onClose(true)
     }
 
     val close = { onClose(false) }

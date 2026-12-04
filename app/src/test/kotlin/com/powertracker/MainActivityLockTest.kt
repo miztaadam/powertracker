@@ -18,6 +18,7 @@ import com.powertracker.data.cloud.CloudState
 import com.powertracker.data.cloud.CloudStore
 import com.powertracker.platform.AppLock
 import com.powertracker.ui.cloud.CloudLaunch
+import com.powertracker.ui.cloud.CODE_TITLE
 import com.powertracker.platform.CloudBackupWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -65,14 +66,14 @@ class MainActivityLockTest {
         CloudLaunch.reset()
     }
 
-    private fun launch(appLock: Boolean): ActivityScenario<MainActivity> {
+    private fun launch(appLock: Boolean, codeSeen: Boolean = true): ActivityScenario<MainActivity> {
         runBlocking {
             val settings = SettingsRepository(app)
             settings.update { AppSettings(appLock = appLock) }
             // The empty database is a new user: this device has seen the guide, so the first-launch gate stays shut.
             settings.markGuideSeen()
             // And its cloud backup's code screen, so nothing opens over the app (1.31). The store is one per process.
-            CloudStore(settings.store).update { CloudState(screenSeen = true, codeSaved = true) }
+            CloudStore(settings.store).update { CloudState(screenSeen = codeSeen, codeSaved = codeSeen) }
         }
         return ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
     }
@@ -107,6 +108,19 @@ class MainActivityLockTest {
         compose.runOnIdle { checkNotNull(unlock)() }
         awaitShown("Coach")
         assertEquals(WorkInfo.State.ENQUEUED, work.getWorkInfosForUniqueWork(CloudBackupWorker.UNIQUE_WORK).get().single().state)
+    }
+
+    /** 1.31: the lock comes before the cloud backup's code screen. Nothing of the code shows while locked. */
+    @Test
+    fun launch_withTheLockOn_showsTheCodeScreenOnlyOnceUnlocked() {
+        launch(appLock = true, codeSeen = false)
+        awaitShown("Unlock")
+        compose.waitForIdle()
+        assertTrue("no code while locked", !shown(CODE_TITLE))
+
+        compose.runOnIdle { checkNotNull(unlock)() }
+        awaitShown(CODE_TITLE)
+        assertTrue(!shown("Unlock"))
     }
 
     @Test
