@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { handleBackup, type BackupOp } from './backupServer.js'
 import { memoryStore } from './memoryStore.js'
 
@@ -291,6 +291,23 @@ describe('handleBackup', () => {
     expect((await listCopies(store, T0 + 2, {}, 'prod/')).status).toBe(200)
     expect(store.paths().filter((p) => p.startsWith('preview/b/'))).toEqual([])
     expect(store.paths().filter((p) => p.startsWith('prod/b/'))).toHaveLength(2)
+  })
+
+  it('storageError_500_logsNoIdOrKey', async () => {
+    const failing = { ...memoryStore(), getBytes: async (path: string) => { throw new Error(`blob read failed for ${path}`) } }
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const response = await handleBackup('list', request(headers()), failing, T0, P)
+      expect(response.status).toBe(500)
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(await response.text()).toBe('{"error":"SERVER_ERROR"}')
+      expect(spy).toHaveBeenCalled()
+      const logged = JSON.stringify(spy.mock.calls)
+      expect(logged).not.toContain(ID)
+      expect(logged).not.toContain(KEY)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('newIds_51stInADay_429_existingIdsUnaffected', async () => {

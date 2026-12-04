@@ -8,7 +8,7 @@ import type { BlobStore } from './store.js'
  */
 export type BackupOp = 'upload' | 'list' | 'download' | 'takeover' | 'delete'
 
-export const MAX_BODY_BYTES = 2 * 1024 * 1024
+const MAX_BODY_BYTES = 2 * 1024 * 1024
 const MAX_UPLOADS_PER_HOUR = 12
 const MAX_COPIES = 10
 const MAX_NEW_IDS_PER_DAY = 50
@@ -34,11 +34,11 @@ const error = (status: number, code: string) => answer(status, { error: code })
 const notFound = () => error(404, 'NOT_FOUND')
 
 /** The UTC day of `nowMs`, as `YYYY-MM-DD`. */
-export function utcDay(nowMs: number): string {
+function utcDay(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10)
 }
 
-export const backupDir = (prefix: string, id: string) => `${prefix}b/${id}/`
+const backupDir = (prefix: string, id: string) => `${prefix}b/${id}/`
 export const manifestPath = (prefix: string, id: string) => `${backupDir(prefix, id)}manifest.json`
 const copyPath = (prefix: string, id: string, day: string) => `${backupDir(prefix, id)}${day}.bin`
 const newIdsPath = (prefix: string, day: string) => `${prefix}meta/new-ids-${day}.json`

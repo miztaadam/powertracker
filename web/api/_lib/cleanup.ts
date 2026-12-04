@@ -1,3 +1,4 @@
+import { manifestPath } from './backupServer.js'
 import type { BlobStore } from './store.js'
 
 const RETENTION_MS = 730 * 24 * 60 * 60 * 1000
@@ -25,7 +26,7 @@ export async function runCleanup(store: BlobStore, nowMs: number, prefix: string
   const expired: string[] = []
   let deletedIds = 0
   for (const [id, group] of byId) {
-    const newest = await newestSavedAt(store, `${root}${id}/manifest.json`)
+    const newest = await newestSavedAt(store, manifestPath(prefix, id))
     if (newest == null || nowMs - newest <= RETENTION_MS) continue
     expired.push(...group)
     deletedIds++
