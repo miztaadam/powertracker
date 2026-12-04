@@ -157,7 +157,7 @@ Android gains the same card (it has no reminder today).
 
 - **The backup id and write key never appear in a URL** (path or query): they go in headers or the body, so request
   logs cannot tie an id to an address.
-- **Every request carries an API version.** Android cannot update itself, so 1.30 phones will call this API for a
+- **Every request carries an API version.** Android cannot update itself, so 1.31 phones will call this API for a
   long time. The server can answer "update Grit", which the apps show as "Update Grit to keep backing up" (quietly,
   on the Settings line and the 7-day card), never as a dialog.
 
@@ -212,7 +212,7 @@ Android gains the same card (it has no reminder today).
 
 ## Release and documentation
 
-- One release of both apps, **1.30**, with the usual version bump, Settings re-shots and screenshots of the new
+- One release of both apps, **1.31** (1.30 shipped from `main` meanwhile), with the usual version bump, Settings re-shots and screenshots of the new
   screens on both apps. The backup file version does not change.
 - The owner decision that ends "nothing leaves the phone" is recorded in `docs/next-update.md`, and the wording
   is updated in `CLAUDE.md` ("Nothing leaves the phone"), `README.md` (line 5), and anywhere the apps or docs say

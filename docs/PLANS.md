@@ -6,7 +6,7 @@ Tracks active work, recent releases, and archived design/execution plans.
 
 | Plan | Status | Scope | Notes |
 |---|---|---|---|
-| *(None currently active)* | — | — | Latest completed plan: [exec-plans/2026-12-01-harness-and-1.30-polish.md](exec-plans/2026-12-01-harness-and-1.30-polish.md) |
+| [exec-plans/2026-12-04-cloud-backup.md](exec-plans/2026-12-04-cloud-backup.md) | In progress | Cloud backup with a recovery code (both apps, a small Vercel server) | Spec: [superpowers/specs/2026-12-03-cloud-backup-design.md](superpowers/specs/2026-12-03-cloud-backup-design.md); target 1.31 |
 
 ## Recent Releases (in [next-update.md](next-update.md))
 

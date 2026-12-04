@@ -1,5 +1,9 @@
 # Cloud Backup Implementation Plan
 
+- **Status:** In progress
+- **Branch:** `ccr-2f9842b5-owq43n`
+- **Target version:** `1.31` (Android `versionCode` 51)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Every Grit install backs its log up automatically, encrypted with a recovery code, to a small server on Grit's own Vercel project, and any phone can restore it from that code.
@@ -12,7 +16,8 @@
 
 ## Global Constraints
 
-- Release **1.30** on both apps: Android `versionName = "1.30"`, `versionCode = 50`; web `"version": "1.30.0"`. `BACKUP_VERSION` / `Backup.VERSION` stay **8**.
+- Release **1.31** on both apps (1.30 shipped from `main` on 2026-12-02 while this was planned): Android `versionName = "1.31"`, `versionCode = 51`; web `"version": "1.31.0"`. `BACKUP_VERSION` / `Backup.VERSION` stay **8**.
+- `npm run lint` (`web/scripts/lint.mjs`) passes. Its `privacy/offline-only` rule gains exactly one exception: `cloud/api.ts`, the only web file allowed to call `fetch`. Change its message to say "only the cloud backup (`cloud/api.ts`) and local sound loading". Nothing else in the rule changes.
 - The web CSP stays exactly as in `web/vercel.json` (`connect-src 'self'`). The web app only calls same-origin `/api/backup/…`. Android only calls `https://grit-jet.vercel.app/api/backup/…`.
 - No secret goes in the repository. The Blob token and `CRON_SECRET` live in the Vercel project's environment.
 - The backup id and write key never appear in a URL (path or query). They go in headers.
@@ -223,7 +228,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
 ### Task 0: Hosting check and set-up (needs the owner's go-ahead before any change on Vercel)
 
 **Files:**
-- Modify: `docs/next-update.md` (a new "1.30 in progress" entry with the findings)
+- Modify: `docs/next-update.md` (a new "1.31 in progress" entry with the findings)
 
 - [ ] **Step 1: Read the facts.** With the Vercel MCP tools (team `team_cOpku1ksrsr41LUydbrR2yBk`, project `prj_iU1KcVob2zqjZwnmYp3S6NvzSRbH`), or the dashboard through the owner, find:
   - the team's plan;
@@ -240,7 +245,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
   - and, if available, a Firewall rate-limit rule: `/api/backup/upload` at 30 requests a minute per IP.
 
   Make the changes only after a yes.
-- [ ] **Step 4: Record** the plan, limits, root directory and what was set up in `docs/next-update.md`, then commit (`docs: 1.30 hosting check for cloud backup`).
+- [ ] **Step 4: Record** the plan, limits, root directory and what was set up in `docs/next-update.md`, then commit (`docs: 1.31 hosting check for cloud backup`).
 
 ### Task 1: Domain: recovery code and backup policy
 
@@ -414,7 +419,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
   For `runCleanup`: `cleanup_deletesOnlyIdsOlderThan730Days`.
 - [ ] **Step 2: Run** `cd web && npx vitest run api`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Days are UTC `YYYY-MM-DD` from `nowMs`. `keyHash` is SHA-256 hex via `node:crypto`, compared with `timingSafeEqual`. An unknown id on `upload` creates a manifest with this key and device. `uploads` keeps only timestamps within the last hour.
-- [ ] **Step 4: Run** `npx vitest run api && npm run typecheck && npm run build`. Expected: all pass. `dist/` holds no `api` code, because functions aren't bundled by Vite.
+- [ ] **Step 4: Run** `npx vitest run api && npm run typecheck && npm run lint && npm run build`. Expected: all pass. `dist/` holds no `api` code, because functions aren't bundled by Vite.
 - [ ] **Step 5: Commit** (`feat(api): cloud backup functions and daily clean-up`).
 - [ ] **Step 6: Smoke-test the real functions on the branch's preview deployment**, by the route Task 0 established. Push the branch, then wait for the preview to be `READY` (Vercel MCP `list_deployments`). Make a throwaway code with `node -e` and the Task 2 vectors script's derivation, then run upload, list, download, takeover, an upload from the old device (409), and delete. Expected: each answer as in the Server API table, and list answering 404 after delete. Then check the cron is registered for production in the project settings. Record the result in `docs/next-update.md` and commit. **Tasks 4 and 7 do not start until this passes.**
 
@@ -422,6 +427,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
 
 **Files:**
 - Create: `web/src/cloud/api.ts`, `state.ts`, `uploader.ts`, `restoreFromCloud.ts`, with tests `api.test.ts`, `uploader.test.ts` and `restoreFromCloud.test.ts`
+- Modify: `web/scripts/lint.mjs` (the one exception for `cloud/api.ts`, from Global Constraints).
 - Modify: `web/src/backup/backup.test.ts`: add `restore_keepsCloudMeta`. `restoreBackup` must keep `cloud:*` rows; it does today, because only `aboutReplacedData` keys are deleted, so pin that.
 
 **Interfaces:**
@@ -455,7 +461,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
 - [ ] **Step 1: Write the failing tests** with a stubbed `fetch` and fake-indexeddb, as the existing db tests do, named as in "Client test names": the api, uploader and restore lists.
 - [ ] **Step 2: Run** `cd web && npx vitest run src/cloud src/backup`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement the four modules**, following "Client upload order".
-- [ ] **Step 4: Run** the same command plus `npm run typecheck`. Expected: PASS.
+- [ ] **Step 4: Run** the same command, then `npm run typecheck` and `npm run lint`. Expected: PASS.
 - [ ] **Step 5: Commit** (`feat(web): cloud backup client`).
 
 ### Task 5: Web screens, cards, launch order and e2e
@@ -486,6 +492,7 @@ The web uses these names. Android uses the same names in camelCase, in `CloudApi
 
   Each case awaits `dialogListening` before sending Escape or Back.
 - [ ] **Step 5: Run:**
+  - `npm run lint`;
   - `npm run typecheck`;
   - `npm test`;
   - `npx playwright test --trace off`;
@@ -577,17 +584,17 @@ Behaviour: as in "Client behaviour (both apps)", with these Android equivalents:
 ### Task 9: Release preparation (no publishing)
 
 **Files:**
-- Modify: `app/build.gradle.kts` (1.30 / 50), `web/package.json` and `web/package-lock.json` (1.30.0)
-- Modify: `CLAUDE.md` (the "Nothing leaves the phone" bullet), `README.md` (line 5, the release's phone check as item 10), `web/README.md`, `docs/manual-checks.md` (the spec's phone checks: throwaway Safari tab and Chrome, never a restore into a real app), and `docs/next-update.md` (the 1.30 entry: the owner's decisions of 2026-12-03, what was checked, and the known limits from the spec)
+- Modify: `app/build.gradle.kts` (1.31 / 51), `web/package.json` and `web/package-lock.json` (1.31.0)
+- Modify: `CLAUDE.md` (the "Nothing leaves the phone" bullet), `AGENTS.md` (Golden Principle 3, same meaning as the new `CLAUDE.md` bullet), `docs/ARCHITECTURE.md` ("Zero network egress" and the web section), `docs/QUALITY_SCORE.md` (new test counts), `docs/PLANS.md` (this plan to completed), `README.md` (line 5, the release's phone check as item 10), `web/README.md`, `docs/manual-checks.md` (the spec's phone checks: throwaway Safari tab and Chrome, never a restore into a real app), and `docs/next-update.md` (the 1.31 entry: the owner's decisions of 2026-12-03, what was checked, and the known limits from the spec)
 - Re-shoot: the six Settings shots on each app (CLAUDE.md, "Versions"), committing only those that changed.
 
 New wording for the `CLAUDE.md` bullet:
 
-> **Only backups leave the phone.** Since 1.30 each app sends its log, encrypted on the phone with the lifter's recovery code, to `/api/backup/` on Grit's own Vercel project, and nothing else. The Android app has the internet permission for that alone; the web app's headers still allow connections to its own address only. Add no other network call.
+> **Only backups leave the phone.** Since 1.31 each app sends its log, encrypted on the phone with the lifter's recovery code, to `/api/backup/` on Grit's own Vercel project, and nothing else. The Android app has the internet permission for that alone; the web app's headers still allow connections to its own address only. Add no other network call.
 
 - [ ] **Step 1: Bump the versions** and run `cd web && npx vitest run src/screens/settings/appVersion.test.ts`. Expected: PASS.
 - [ ] **Step 2: Update the docs** listed above.
 - [ ] **Step 3: Re-shoot** the Settings shots on both apps.
 - [ ] **Step 4: Run every check** in `CLAUDE.md` "Checks before calling anything done", including the timing checks. Expected: all pass. Record the counts in the next-update entry.
 - [ ] **Step 5: Push the branch, then re-run Task 3 Step 6's smoke test** on the final preview. Use a throwaway code from `newCode()`, and run upload, list, download, takeover, an upload from the old device answering 409, then delete. Expected: each answer as in the Server API table, and the list answering 404 after delete. Record the result.
-- [ ] **Step 6: Commit** (`release: 1.30, cloud backup`), and tell the owner what changed, what was checked and what was not. Wait for "publish" (CLAUDE.md, "Releasing").
+- [ ] **Step 6: Commit** (`release: 1.31, cloud backup`), and tell the owner what changed, what was checked and what was not. Wait for "publish" (CLAUDE.md, "Releasing").
