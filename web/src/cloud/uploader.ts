@@ -42,7 +42,9 @@ async function upload(db: GritDb, { force, nowMs }: { force: boolean; nowMs: num
   // A restored phone claims the code first, so its upload is not refused as another phone's.
   if (state.takeoverPending) {
     const claimed = await takeOver(keys, device)
-    if (!claimed.ok) {
+    // NOT_FOUND: the backup was deleted since the restore. There is nothing to claim; the upload below makes it
+    // again, with this device as its current one.
+    if (!claimed.ok && claimed.error !== 'NOT_FOUND') {
       await markPending()
       if (claimed.error === 'UPDATE_GRIT') {
         await writeCloudState(db, { updateNeeded: true })

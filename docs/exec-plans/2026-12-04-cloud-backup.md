@@ -132,7 +132,8 @@ Single-flight: a call made while one runs gets the running call's result.
 
 1. Return `disabled` if the test seam is set (web `cloudDisabled()`, Android `enabled == false`), and `off` if `on` is false.
 2. If `takeoverPending`, claim first, before the hash check and the throttle: call `takeOver`.
-   - On failure: set `pendingSince ??= nowMs`, and return `updateNeeded` (setting `updateNeeded = true`) or `failed`. No upload is sent.
+   - On `NOT_FOUND` (the backup was deleted after the restore): clear `takeoverPending` and go on. The upload to the unknown id makes it again, with this device as the current one.
+   - On any other failure: set `pendingSince ??= nowMs`, and return `updateNeeded` (setting `updateNeeded = true`) or `failed`. No upload is sent.
    - On success: clear `takeoverPending`.
 3. Return `empty` if the log is empty.
 4. Export and hash. Return `unchanged` if the hash equals `lastHash`, clearing `pendingSince`.

@@ -5,7 +5,7 @@ import { memoryStore } from '../../api/_lib/memoryStore'
 import { encodeBackup, exportBackup, restoreBackup } from '../backup/backup'
 import { ensureSeeded, openGritDb, type GritDb } from '../db/db'
 import { grit } from '../domain'
-import { uploadCopy } from './api'
+import { takeOver, uploadCopy } from './api'
 import { deriveKeys, newCode, open as openEnvelope, seal } from './crypto'
 import { adoptRestoredCode, findBackup, type FoundBackup } from './restoreFromCloud'
 import { CLOUD_KEY, ensureCode, readCloudState } from './state'
@@ -31,12 +31,24 @@ type Call = { op: BackupOp; device: string | null; id: string | null; copy: stri
 /** The real server (`api/_lib/backupServer.ts`) on a memory store, behind a stubbed `fetch`. */
 function fakeServer() {
   const store = memoryStore()
-  const server = { now: T0, up: true, calls: [] as Call[], ops: () => server.calls.map((c) => c.op) }
+  const server = {
+    now: T0,
+    up: true,
+    calls: [] as Call[],
+    ops: () => server.calls.map((c) => c.op),
+    /** While set, each request waits for it before it is answered. */
+    hold: null as Promise<void> | null,
+    /** Answers instead of the server when it gives a Response. */
+    answer: null as null | ((op: BackupOp) => Response | null),
+  }
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const op = url.replace('/api/backup/', '') as BackupOp
     const headers = new Headers(init.headers)
     server.calls.push({ op, device: headers.get('X-Grit-Device'), id: headers.get('X-Grit-Id'), copy: headers.get('X-Grit-Copy') })
+    if (server.hold) await server.hold
     if (!server.up) throw new TypeError('Failed to fetch')
+    const answer = server.answer?.(op)
+    if (answer) return answer
     // Node's Request does not take jsdom's AbortSignal: the signal stays with the client.
     const request = new Request(`https://grit.test${url}`, { method: init.method, headers: init.headers, body: init.body })
     return handleBackup(op, request, store, server.now, 'preview/')
@@ -270,5 +282,64 @@ describe('restore from cloud', () => {
     expect(state.takeoverPending).toBe(false)
     expect(state.pendingSince).toBeNull()
     expect(state.lastSuccessAt).toBe(T0 + 2 * DAY)
+  })
+
+  it('adoptRestoredCode_waitsForInFlightUpload', async () => {
+    const server = fakeServer()
+    const a = await phoneA(server)
+
+    // Phone B backs up under its own code X, which a third phone then takes over.
+    const b = await openDb()
+    await addSession(b, '2026-12-01')
+    expect(await maybeUpload(b, { force: true, nowMs: T0 })).toBe('uploaded')
+    const own = await readCloudState(b)
+    const ownKeys = await deriveKeys(own.code!)
+    expect((await takeOver(ownKeys, 'a-third-phone')).ok).toBe(true)
+
+    // B's next upload is held open: it will answer TAKEN_OVER.
+    let release!: () => void
+    server.hold = new Promise<void>((resolve) => (release = resolve))
+    await addSession(b, '2026-12-02')
+    server.calls.length = 0
+    const running = maybeUpload(b, { force: true, nowMs: T0 + DAY })
+    await vi.waitFor(() => expect(server.ops()).toEqual(['upload']))
+
+    // Meanwhile B restores A's backup and adopts its code.
+    server.hold = null
+    const f = await found(a.code)
+    await restoreBackup(b, f.file)
+    server.calls.length = 0
+    let adopted = false
+    const adopting = adoptRestoredCode(b, f, T0 + DAY).then(() => (adopted = true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(adopted).toBe(false) // it waits for the running upload
+    expect((await readCloudState(b)).code).toBe(own.code)
+
+    // The adopt's own run cannot claim yet (the server is busy), so the claim stays pending.
+    server.answer = (op) => (op === 'takeover' ? new Response(JSON.stringify({ error: 'SERVER_ERROR' }), { status: 500 }) : null)
+    release()
+    expect(await running).toBe('takenOver')
+    await adopting
+    expect(await uploadInFlight(b)).toBe('failed')
+    let state = await readCloudState(b)
+    expect(state.code).toBe(a.code)
+    expect(state.takeoverPending).toBe(true)
+    expect(state.takenOver).toBe(false)
+    expect(state.codeSaved).toBe(true)
+    // (The held upload was counted before the restore.) Only the adopt's claim followed, under the restored code.
+    expect(server.calls.map((c) => [c.op, c.id])).toEqual([['takeover', f.keys.backupId]])
+
+    // The next run claims the restored code, then uploads under it.
+    server.answer = null
+    server.calls.length = 0
+    server.now = T0 + 2 * DAY
+    expect(await maybeUpload(b, { force: false, nowMs: T0 + 2 * DAY })).toBe('uploaded')
+    expect(server.calls.map((c) => [c.op, c.id, c.device])).toEqual([
+      ['takeover', f.keys.backupId, own.device],
+      ['upload', f.keys.backupId, own.device],
+    ])
+    state = await readCloudState(b)
+    expect(state.code).toBe(a.code)
+    expect(state.takeoverPending).toBe(false)
   })
 })

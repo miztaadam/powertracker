@@ -233,6 +233,31 @@ describe('cloud uploader', () => {
     expect(state.takeoverPending).toBe(true)
   })
 
+  it('cloudTakeoverPending_notFound_uploadsAnyway', async () => {
+    // Restored from a backup that was deleted since: the claim finds nothing, and the upload makes the backup again.
+    const server = fakeServer()
+    const db = await openDb()
+    await addSession(db, '2026-12-01')
+    const state = await ensureCode(db)
+    await writeCloudState(db, { takeoverPending: true })
+
+    expect(await maybeUpload(db, { force: false, nowMs: T0 })).toBe('uploaded')
+    const keys = await deriveKeys(state.code!)
+    expect(server.calls).toEqual([
+      { op: 'takeover', device: state.device, id: keys.backupId },
+      { op: 'upload', device: state.device, id: keys.backupId },
+    ])
+    const after = await readCloudState(db)
+    expect(after.takeoverPending).toBe(false)
+    expect(after.pendingSince).toBeNull()
+    expect(after.code).toBe(state.code)
+
+    // This phone is the backup's current device: its next upload is accepted.
+    await addSession(db, '2026-12-02')
+    server.now = T0 + 61 * MINUTE
+    expect(await maybeUpload(db, { force: false, nowMs: T0 + 61 * MINUTE })).toBe('uploaded')
+  })
+
   it('cloudUpload_concurrentCalls_uploadOnce', async () => {
     const server = fakeServer()
     const db = await openDb()
